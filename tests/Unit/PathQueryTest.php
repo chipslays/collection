@@ -8,82 +8,22 @@ function queryData(): Collection
 {
     return Collection::make([
         'users' => [
-            ['id' => 1, 'name' => 'Alice', 'age' => 31, 'role' => 'admin', 'email' => 'a@x', 'profile' => ['email' => 'alice@home']],
-            ['id' => 2, 'name' => 'Bob', 'age' => 17, 'role' => 'user', 'email' => 'b@x'],
-            ['id' => 3, 'name' => 'Carol', 'age' => 25, 'role' => 'user', 'email' => 'c@x', 'banned' => true],
+            ['email' => 'a@x', 'profile' => ['email' => 'alice@home']],
+            ['email' => 'b@x'],
+            ['email' => 'c@x'],
         ],
         'owner' => ['email' => 'owner@x'],
     ]);
 }
 
-// =============================================================================
-// Filters
-// =============================================================================
+test('brackets in plain keys are literal and can be escaped', function () {
+    $c = Collection::make(['a' => ['b[1]' => 2, '[?]' => ['name' => 'before']]]);
 
-test('filter selects children by a comparison', function () {
-    expect(queryData()->get('users[?age>=18].name'))->toBe([0 => 'Alice', 2 => 'Carol']);
-});
-
-test('filter supports truthy, negation, && and ||', function () {
-    $data = queryData();
-    expect($data->get('users[?banned].name'))->toBe([2 => 'Carol']);
-    expect($data->get('users[?!banned].name'))->toBe(['Alice', 'Bob']);
-    expect($data->get('users[?role="user" && !banned].name'))->toBe([1 => 'Bob']);
-    expect($data->get('users[?role=admin || age<18].name'))->toBe(['Alice', 'Bob']);
-});
-
-test('filter values: numbers, booleans, null, quoted strings', function () {
-    $c = Collection::make([
-        ['n' => 1, 'b' => true, 'x' => null, 's' => 'a b'],
-        ['n' => 2, 'b' => false, 'x' => 1, 's' => 'a]b'],
-    ]);
-    expect($c->get('[?n===2].n'))->toBe([1 => 2]);
-    expect($c->get('[?b=false].n'))->toBe([1 => 2]);
-    expect($c->get('[?x=null].n'))->toBe([0 => 1]);
-    expect($c->get("[?s='a b'].n"))->toBe([0 => 1]);
-    expect($c->get('[?s="a]b"].n'))->toBe([1 => 2]);
-});
-
-test('filter path inside the condition may be nested', function () {
-    expect(queryData()->get('users[?profile.email].name'))->toBe(['Alice']);
-});
-
-test('filter combines with a named wildcard', function () {
-    expect(queryData()->get('users.*[id][?age>20].name'))->toBe([1 => 'Alice', 3 => 'Carol']);
-});
-
-test('filter without matches returns the default', function () {
-    expect(queryData()->get('users[?age>100].name', 'none'))->toBe('none');
-});
-
-test('filter works in set, forget, has and mapPath', function () {
-    $data = queryData();
-
-    expect($data->copy()->set('users[?age<18].minor', true)->get('users.*.minor'))->toBe([1 => true]);
-    expect($data->copy()->forget('users[?banned]')->get('users.*.name'))->toBe(['Alice', 'Bob']);
-    expect($data->has('users[?role=admin]'))->toBeTrue();
-    expect($data->has('users[?role=root]'))->toBeFalse();
-    expect(Collection::make([$data->all()])->mapPath('users[?role=user].name', strtoupper(...))->get('0.users.*.name'))
-        ->toBe(['Alice', 'BOB', 'CAROL']);
-});
-
-test('filter is usable in item methods like pluck() and where()', function () {
-    $orders = Collection::make([
-        ['id' => 1, 'items' => [['sku' => 'A', 'qty' => 0], ['sku' => 'B', 'qty' => 2]]],
-        ['id' => 2, 'items' => [['sku' => 'C', 'qty' => 0]]],
-    ]);
-
-    expect($orders->pluck('items[?qty>0].sku')->all())->toBe([[1 => 'B'], null]);
-    expect($orders->where('items[?qty>0]')->keys()->all())->toBe([0]);
-});
-
-test('a literal bracket in a key still works and can be escaped', function () {
-    expect(Collection::make(['a' => ['b[1]' => 2]])->get('a.b[1]'))->toBe(2);
-    expect(Collection::make(['a' => ['[?x]' => 3]])->get('a.\[?x]'))->toBe(3);
-});
-
-test('an empty condition throws', function () {
-    expect(fn () => queryData()->get('users[?].name'))->toThrow(InvalidArgumentException::class);
+    expect($c->get('a.b[1]'))->toBe(2);
+    expect($c->get('a.[?].name'))->toBe('before');
+    expect($c->get('a.\[?].name'))->toBe('before');
+    expect($c->set('a.[?].name', 'after')->get('a.[?].name'))->toBe('after');
+    expect($c->forget('a.[?]')->all())->toBe(['a' => ['b[1]' => 2]]);
 });
 
 // =============================================================================
@@ -108,8 +48,56 @@ test('** result keys are escaped paths that read back with get()', function () {
     expect($c->get(array_key_first($hits)))->toBe('1.1.1.1');
 });
 
-test('** with a filter', function () {
-    expect(queryData()->get('**[?role=admin].name'))->toBe(['users.0.name' => 'Alice']);
+test('** paths include literal prefixes and actual keys from named wildcards', function () {
+    $c = Collection::make(['groups' => ['a' => ['id' => 10, 'branch' => ['field[?]' => ['value' => 7]]]]]);
+    $path = 'groups.a.branch.field[?].value';
+
+    expect($c->get('groups.a.branch.**.value'))->toBe([$path => 7]);
+    expect($c->get('groups.*[id].branch.**.value'))->toBe([10 => [$path => 7]]);
+    expect($c->get($path))->toBe(7);
+});
+
+test('** emits reusable paths even when an exact key shadows a result', function () {
+    $c = Collection::make([
+        'a.b' => 1,
+        'a' => ['b' => 2],
+        'a\.b' => 3,
+        '\@/a/b' => 4,
+        '' => 5,
+    ]);
+
+    expect($c->get('**.b'))->toBe(['\@/a/b' => 2]);
+    expect($c->get('a.b'))->toBe(1);
+
+    foreach ($c->get('**') as $path => $value) {
+        expect($c->get($path))->toBe($value);
+    }
+
+    $c->set('\@/a/b', 6);
+    expect($c->get('a.b'))->toBe(1);
+    expect($c->pull('\@/a/b'))->toBe(6);
+    expect($c->has('\@/a/b'))->toBeFalse();
+    expect($c->get('\@/%5C%40%2Fa%2Fb'))->toBe(4);
+});
+
+test('value and find read generators once and preserve null and wildcard keys', function () {
+    $nodes = static function () {
+        yield 'named' => ['value' => null];
+    };
+    $c = Collection::make([['nodes' => []], ['nodes' => $nodes()]]);
+    expect($c->value('nodes.*.value', 'default'))->toBe(['named' => null]);
+
+    $c = Collection::make([['id' => 42, 'nodes' => $nodes()]]);
+    expect($c->find('nodes.*.value', ['named' => null])['id'])->toBe(42);
+});
+
+test('a single read reuses a generator shared by multiple branches', function () {
+    $nodes = (static function () {
+        yield ['value' => 1];
+    })();
+    $rows = Collection::make([['groups' => ['a' => ['nodes' => $nodes], 'b' => ['nodes' => $nodes]]]]);
+
+    expect($rows->value('groups.*.nodes.*.value'))->toBe(['a' => [1], 'b' => [1]]);
 });
 
 test('** works in has, set, forget, only and mapPath', function () {
@@ -128,12 +116,42 @@ test('** only overwrites existing paths', function () {
     expect($c->set('**.x', 2)->all())->toBe(['a' => ['x' => 2], 'b' => []]);
 });
 
+test('** replaces an overlapping parent without recreating descendants', function () {
+    $c = Collection::make(['x' => ['x' => 1], 'branch' => ['x' => 2]]);
+    expect($c->set('**.x', 0)->all())->toBe(['x' => 0, 'branch' => ['x' => 0]]);
+    expect($c->set('missing.**.x', 3)->all())->toBe(['x' => 0, 'branch' => ['x' => 0]]);
+    expect($c->set('x.**', 'nested')->get('x'))->toBe('nested');
+});
+
+test('** root replacement requires an array and honors overwrite false', function () {
+    $c = Collection::make(['old' => 1]);
+
+    expect(fn () => $c->set('**', 0))->toThrow(InvalidArgumentException::class);
+    expect($c->all())->toBe(['old' => 1]);
+    expect($c->set('**', ['new' => 2], overwrite: false)->all())->toBe(['old' => 1]);
+    expect($c->set('**', ['new' => 2])->all())->toBe(['new' => 2]);
+});
+
+test('a literal top-level descent key can still be set to a scalar', function () {
+    $c = Collection::make(['**' => 1, 'other' => 2]);
+    expect($c->set('**', 3)->all())->toBe(['**' => 3, 'other' => 2]);
+});
+
 test('** goes through objects and stops on cycles', function () {
     $node = new stdClass;
     $node->name = 'root';
     $node->self = $node;
 
     expect(Collection::make(['n' => $node])->get('**.name'))->toBe(['n.name' => 'root']);
+});
+
+test('** follows separate paths to the same object', function () {
+    $node = (object) ['value' => 1];
+    $c = Collection::make(['first' => $node, 'second' => $node]);
+
+    expect($c->get('**.value'))->toBe(['first.value' => 1, 'second.value' => 1]);
+    expect($c->except('**.value')->has('**.value'))->toBeFalse();
+    expect($node->value)->toBe(1);
 });
 
 test('** with a custom wildcard', function () {
@@ -173,6 +191,19 @@ test('fast paths respect escaped segments inside nested collections', function (
     expect($c->pluck('hosts.a.b')->all())->toBe([2]);
 });
 
+test('fast paths do not parse segments in nested collections', function () {
+    $nestedPath = new Collection(['a' => ['b' => 7]], delimiter: '/');
+    $literalKey = new Collection(['a/b' => 8], delimiter: '/');
+    $c = Collection::make([
+        ['box' => $nestedPath, 'meta' => ['box' => $nestedPath]],
+        ['box' => $literalKey, 'meta' => ['box' => $literalKey]],
+    ]);
+
+    expect($c->pluck('box.a/b')->all())->toBe([null, 8]);
+    expect($c->pluck('meta.box.a/b')->all())->toBe([null, 8]);
+    expect($c->get('*.box.a/b'))->toBe([1 => 8]);
+});
+
 test('fast paths keep null values distinct from missing in get()', function () {
     $c = Collection::make([['a' => null], ['b' => 1]]);
     expect($c->get('*.a'))->toBe([0 => null]);
@@ -184,7 +215,10 @@ test('where() compares objects with Laravel rules on the fast path', function ()
     expect($c->where('v', 'x')->keys()->all())->toBe([1]);
 });
 
-test('unique() hash path matches in_array semantics', function () {
+test('unique() matches in_array semantics for retrieved values', function () {
     expect(Collection::make([1, '1', 1.0, '01', 'a', 'A'])->unique(fn ($v) => $v)->all())->toBe([0 => 1, 4 => 'a', 5 => 'A']);
     expect(Collection::make([1, '1', 1.0, 'a', 'a', null, null])->unique(strict: true)->all())->toBe([0 => 1, 1 => '1', 2 => 1.0, 3 => 'a', 5 => null]);
+    $mixed = Collection::make([['id' => true], ['id' => 1], ['id' => 0], ['id' => false]]);
+    expect($mixed->unique('id')->keys()->all())->toBe([0, 2]);
+    expect(Collection::make([0.0, -0.0])->uniqueStrict()->keys()->all())->toBe([0]);
 });

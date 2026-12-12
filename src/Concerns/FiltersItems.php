@@ -8,6 +8,7 @@ use Collection\Exceptions\ItemNotFoundException;
 use Collection\Exceptions\MultipleItemsFoundException;
 use InvalidArgumentException;
 use Stringable;
+use WeakMap;
 
 /**
  * Filtering, searching and item lookup.
@@ -443,10 +444,13 @@ trait FiltersItems
     public function value(string|int|array $path, mixed $default = null): mixed
     {
         $segments = $this->toSegments($path);
+        $iterators = new WeakMap;
 
         foreach ($this->items as $item) {
-            if ($this->dataHas($item, $segments)) {
-                return $this->dataGet($item, $segments);
+            $value = $this->readMatchingValue($item, $segments, $iterators);
+
+            if ($value !== static::missing()) {
+                return $value;
             }
         }
 
@@ -462,9 +466,12 @@ trait FiltersItems
     public function find(string|int|array $path, mixed $value, mixed $default = null): mixed
     {
         $segments = $this->toSegments($path);
+        $iterators = new WeakMap;
 
         foreach ($this->items as $item) {
-            if ($this->dataHas($item, $segments) && $this->dataGet($item, $segments) === $value) {
+            $found = $this->readMatchingValue($item, $segments, $iterators);
+
+            if ($found !== static::missing() && $found === $value) {
                 return $item;
             }
         }

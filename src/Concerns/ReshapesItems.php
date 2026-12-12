@@ -33,11 +33,11 @@ trait ReshapesItems
     /**
      * Rename or move paths. Returns a new collection.
      *
-     * Wildcards, filters and recursive descent in the source are mapped onto
+     * Wildcards and recursive descent in the source are mapped onto
      * the wildcards of the target in order. Renaming a key inside the same
      * parent keeps its position.
      *
-     * @throws InvalidArgumentException when source and target wildcards do not line up
+     * @throws InvalidArgumentException when moves conflict or their wildcards do not line up
      *
      * @example rename('user.mail', 'user.email')
      * @example rename('users.*.mail', 'users.*.email')
@@ -46,29 +46,172 @@ trait ReshapesItems
      */
     public function rename(string|int|array $from, string|int|null $to = null): static
     {
+        return $this->renamePaths($from, $to, strict: false);
+    }
+
+    /**
+     * Rename paths while rejecting occupied destinations, including null values.
+     *
+     * @throws InvalidArgumentException on an occupied destination or conflicting paths
+     */
+    public function renameStrict(string|int|array $from, string|int|null $to = null): static
+    {
+        return $this->renamePaths($from, $to, strict: true);
+    }
+
+    private function renamePaths(string|int|array $from, string|int|null $to, bool $strict): static
+    {
         $map = is_array($from) ? $from : [$from => $to];
         $items = $this->items;
+        $missing = static::missing();
 
         foreach ($map as $source => $target) {
             if ($target === null) {
                 throw new InvalidArgumentException("No target path given for [{$source}].");
             }
 
-            $sourceSegments = array_key_exists($source, $items) ? [(string) $source] : $this->toSegments($source);
-            $targetSegments = $this->toSegments($target);
+            $sourceSegments = $this->hasExactPathKey($items, $source) ? [(string) $source] : $this->toSegments($source);
+            $targetSegments = $this->hasExactPathKey($items, $target) ? [(string) $target] : $this->toSegments($target);
+            $moves = [];
 
-            foreach ($this->dataMatches($items, $sourceSegments) as [$keys, $value, $captures]) {
+            foreach ($this->dataMatches($items, $sourceSegments) as [$keys, , $captures]) {
                 if ($keys === []) {
                     continue;
                 }
 
+                $path = static::literal($keys);
                 $destination = $this->fillCaptures($targetSegments, $captures, (string) $source, (string) $target);
+                $pathId = serialize($path);
 
-                $this->movePath($items, static::literal($keys), $destination, $value);
+                if ($destination === [] || (isset($moves[$pathId]) && $moves[$pathId][1] !== $destination)) {
+                    throw new InvalidArgumentException('Conflicting rename paths.');
+                }
+
+                $moves[$pathId] = [$path, $destination];
+            }
+
+            foreach ($this->orderRenameMoves(array_values($moves)) as [$path, $destination]) {
+                if ($path === $destination) {
+                    continue;
+                }
+
+                if ($strict && $this->dataHas($items, $destination)) {
+                    throw new InvalidArgumentException('The rename destination is occupied.');
+                }
+
+                $value = $this->dataGet($items, $path);
+
+                if ($value === $missing) {
+                    throw new InvalidArgumentException('A rename source was removed by another move.');
+                }
+
+                $this->movePath($items, $path, $destination, $value);
             }
         }
 
         return $this->newInstance($items);
+    }
+
+    /**
+     * Apply parent moves first and relocate the remaining paths within those parents.
+     */
+    private function orderRenameMoves(array $moves): array
+    {
+        $count = count($moves);
+
+        if ($count < 2) {
+            return $moves;
+        }
+
+        $sourceDepth = count($moves[0][0]);
+        $targetDepth = count($moves[0][1]);
+
+        if (
+            $targetDepth <= $sourceDepth
+            && array_all($moves, static fn ($move) => count($move[0]) === $sourceDepth && count($move[1]) === $targetDepth)
+        ) {
+            $this->validateFixedDepthMoves($moves, $targetDepth);
+
+            return $moves;
+        }
+
+        usort($moves, static fn ($a, $b) => count($a[0]) <=> count($b[0]));
+        $written = [];
+
+        for ($index = 0; $index < $count; $index++) {
+            [$path, $destination] = $moves[$index];
+
+            if ($path === $destination) {
+                continue;
+            }
+
+            foreach ($written as $writtenIndex => $previous) {
+                if (self::startsWithPath($previous, $path)) {
+                    $written[$writtenIndex] = [...$destination, ...array_slice($previous, count($path))];
+                } elseif (self::startsWithPath($previous, $destination)) {
+                    throw new InvalidArgumentException('A rename would overwrite another move.');
+                }
+            }
+
+            for ($next = $index + 1; $next < $count; $next++) {
+                [$nextPath, $nextDestination] = $moves[$next];
+
+                if (self::startsWithPath($nextPath, $path)) {
+                    $nextPath = [...$destination, ...array_slice($nextPath, count($path))];
+                } elseif (self::startsWithPath($nextPath, $destination)) {
+                    throw new InvalidArgumentException('A rename would overwrite another source.');
+                }
+
+                if (self::startsWithPath($nextDestination, $path)) {
+                    $nextDestination = [...$destination, ...array_slice($nextDestination, count($path))];
+                }
+
+                $moves[$next] = [$nextPath, $nextDestination];
+            }
+
+            $written[] = $destination;
+        }
+
+        return $moves;
+    }
+
+    /**
+     * Fixed-depth destinations cannot be inside the moving branches.
+     */
+    private function validateFixedDepthMoves(array $moves, int $depth): void
+    {
+        $remaining = [];
+        $written = [];
+
+        foreach ($moves as [$path]) {
+            $prefix = serialize(array_slice($path, 0, $depth));
+            $remaining[$prefix] = ($remaining[$prefix] ?? 0) + 1;
+        }
+
+        foreach ($moves as [$path, $destination]) {
+            $remaining[serialize(array_slice($path, 0, $depth))]--;
+
+            if ($path === $destination) {
+                continue;
+            }
+
+            $key = serialize($destination);
+
+            if (($remaining[$key] ?? 0) > 0) {
+                throw new InvalidArgumentException('A rename would overwrite another source.');
+            }
+
+            if (isset($written[$key])) {
+                throw new InvalidArgumentException('A rename would overwrite another move.');
+            }
+
+            $written[$key] = true;
+        }
+    }
+
+    private static function startsWithPath(array $path, array $prefix): bool
+    {
+        return array_slice($path, 0, count($prefix)) === $prefix;
     }
 
     /**
@@ -156,7 +299,7 @@ trait ReshapesItems
     /**
      * Build a new structure for every item from [target path => source].
      *
-     * A source is a path (wildcards, filters and ** allowed), a list of literal
+     * A source is a path (wildcards and ** allowed), a list of literal
      * segments, or a callback fn($item, $key). Missing sources give null.
      * Target paths are literal: dots create nesting, the wildcard has no meaning.
      *
@@ -182,7 +325,7 @@ trait ReshapesItems
             $row = [];
 
             foreach ($fields as [$target, $retrieve]) {
-                $this->dataSet($row, $target, $retrieve($item, $key));
+                $this->dataSet($row, $target, $retrieve($item, $key), cloneObjects: true);
             }
 
             $result[$key] = $row;
@@ -344,8 +487,8 @@ trait ReshapesItems
             'json' => static fn ($v) => is_string($v) ? json_decode($v, true, 512, JSON_THROW_ON_ERROR) : $v,
             'object' => fn ($v) => match (true) {
                 is_object($v) => $v,
-                is_string($v) => json_decode($v, false, 512, JSON_THROW_ON_ERROR),
-                default => json_decode(json_encode($this->getArrayableItems($v), JSON_THROW_ON_ERROR), false),
+                is_string($v) => (object) json_decode($v, false, 512, JSON_THROW_ON_ERROR),
+                default => (object) json_decode(json_encode($this->getArrayableItems($v), JSON_THROW_ON_ERROR), false),
             },
             'collection' => fn ($v) => $this->newInstance(
                 is_string($v) && json_validate($v) ? (array) json_decode($v, true) : $this->getArrayableItems($v),
@@ -411,7 +554,7 @@ trait ReshapesItems
                 $string,
             );
 
-            if ($date === false) {
+            if ($date === false || DateTimeImmutable::getLastErrors() !== false) {
                 throw new InvalidArgumentException("Cannot parse [{$string}] with format [{$format}].");
             }
 

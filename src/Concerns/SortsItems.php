@@ -182,7 +182,8 @@ trait SortsItems
         uasort($items, static function ($a, $b) use ($criteria, $options) {
             foreach ($criteria as $criterion) {
                 if ($criterion['comparator'] !== null) {
-                    $result = ($criterion['comparator'])($a, $b) <=> 0;
+                    $comparator = $criterion['comparator'];
+                    $result = ($criterion['ascending'] ? $comparator($a, $b) : $comparator($b, $a)) <=> 0;
                 } else {
                     $values = [($criterion['retrieve'])($a), ($criterion['retrieve'])($b)];
 

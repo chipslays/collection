@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Collection\Concerns;
 
+use ReflectionReference;
 use RoundingMode;
+use Throwable;
 
 /**
  * Numeric aggregates and counting.
@@ -140,15 +142,19 @@ trait AggregatesValues
         sort($values, $flags);
         $middle = intdiv($count, 2);
 
-        return $count % 2
-            ? $values[$middle]
-            : ($values[$middle - 1] + $values[$middle]) / 2;
+        if ($count % 2) {
+            $median = $values[$middle];
+
+            return is_string($median) && is_numeric($median) ? $median + 0 : $median;
+        }
+
+        return ($values[$middle - 1] + $values[$middle]) / 2;
     }
 
     /**
-     * Most frequent value(s), sorted ascending; null for an empty collection.
+     * Most frequent values, or null if there are no non-null values.
      *
-     * Works with any values, not only scalars.
+     * Scalar ties sort ascending. Other ties keep their original order.
      *
      * @example mode()         // [2]
      * @example mode('score')  // [70, 90] on a tie
@@ -163,7 +169,7 @@ trait AggregatesValues
         $values = [];
 
         foreach ($this->nonNullValues($key) as $value) {
-            $hash = is_scalar($value) ? gettype($value).':'.$value : serialize($value);
+            $hash = self::modeKey($value);
             $counts[$hash] = ($counts[$hash] ?? 0) + 1;
             $values[$hash] ??= $value;
         }
@@ -173,17 +179,82 @@ trait AggregatesValues
         }
 
         $highest = max($counts);
-        $result = [];
+        $scalars = [];
+        $others = [];
 
         foreach ($counts as $hash => $count) {
             if ($count === $highest) {
-                $result[] = $values[$hash];
+                $value = $values[$hash];
+
+                if (is_scalar($value)) {
+                    $scalars[] = $value;
+                } else {
+                    $others[] = $value;
+                }
             }
         }
 
-        sort($result);
+        sort($scalars);
 
-        return $result;
+        return [...$scalars, ...$others];
+    }
+
+    private static function modeKey(mixed $value): string
+    {
+        if (is_scalar($value)) {
+            return gettype($value).':'.$value;
+        }
+
+        if (is_resource($value) || gettype($value) === 'resource (closed)') {
+            return 'resource-id:'.(int) $value;
+        }
+
+        try {
+            return serialize($value);
+        } catch (Throwable $exception) {
+            if (is_object($value)) {
+                return 'object-id:'.spl_object_id($value);
+            }
+
+            if (is_array($value)) {
+                return 'array-structure:'.serialize(self::modeArrayStructure($value));
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Represent arrays that cannot be serialized, including their recursive references.
+     */
+    private static function modeArrayStructure(array $values, array $ancestors = []): array
+    {
+        $structure = [];
+
+        foreach ($values as $key => $value) {
+            if (!is_array($value)) {
+                $structure[$key] = ['value', self::modeKey($value)];
+
+                continue;
+            }
+
+            $reference = ReflectionReference::fromArrayElement($values, $key)?->getId();
+            $branch = $ancestors;
+
+            if ($reference !== null) {
+                if (isset($branch[$reference])) {
+                    $structure[$key] = ['cycle', $branch[$reference]];
+
+                    continue;
+                }
+
+                $branch[$reference] = count($branch);
+            }
+
+            $structure[$key] = ['array', self::modeArrayStructure($value, $branch)];
+        }
+
+        return $structure;
     }
 
     /**

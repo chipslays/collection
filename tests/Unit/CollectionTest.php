@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Collection\Collection;
+use Collection\Exceptions\ItemNotFoundException;
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -1322,6 +1323,11 @@ test('median() of odd-count set', function () {
     expect(Collection::make([3, 1, 4, 1, 5])->median())->toBe(3);
 });
 
+test('median() returns a number for an odd count of numeric strings', function () {
+    expect(Collection::make(['1', '3', '2'])->median())->toBe(2);
+    expect(Collection::make(['1.5', '3', '2.5'])->median())->toBe(2.5);
+});
+
 test('median() of even-count set averages two middle values', function () {
     expect(Collection::make([1, 2, 3, 4])->median())->toBe(2.5);
 });
@@ -2363,6 +2369,29 @@ test('mode() with path', function () {
     expect($c->mode('v'))->toBe([2]);
 });
 
+test('mode() counts closures by identity and puts non-scalars after sorted scalar ties', function () {
+    $first = static fn () => 1;
+    $second = static fn () => 1;
+
+    expect(Collection::make([$first, $second, $first])->mode())->toBe([$first]);
+    expect(Collection::make([$second, 2, $first, 1])->mode())->toBe([1, 2, $second, $first]);
+    expect(Collection::make([['callback' => $first], ['callback' => $second], ['callback' => $first]])->mode())
+        ->toBe([['callback' => $first]]);
+});
+
+test('mode() handles cyclic arrays that contain a closure', function () {
+    $callback = static fn () => 1;
+    $cycle = ['callback' => $callback];
+    $cycle['self'] = &$cycle;
+    $other = ['callback' => static fn () => 2];
+    $other['self'] = &$other;
+
+    $result = Collection::make([$cycle, $other, $cycle])->mode();
+
+    expect($result)->toHaveCount(1);
+    expect($result[0]['self']['callback'])->toBe($callback);
+});
+
 // ---------------------------------------------------------------------------
 // percentage()
 // ---------------------------------------------------------------------------
@@ -2497,6 +2526,15 @@ test('sortByDesc() sorts descending by path', function () {
     $c = Collection::make([['n' => 2], ['n' => 1], ['n' => 3]]);
     $r = $c->sortByDesc('n');
     expect(array_column($r->values()->all(), 'n'))->toBe([3, 2, 1]);
+});
+
+test('sort direction applies to comparators in a list of criteria', function () {
+    $c = Collection::make([1, 3, 2]);
+    $comparison = fn ($a, $b) => $a <=> $b;
+
+    expect($c->sortBy([$comparison])->values()->all())->toBe([1, 2, 3]);
+    expect($c->sortByDesc([$comparison])->values()->all())->toBe([3, 2, 1]);
+    expect($c->sortBy([[$comparison, 'desc']])->values()->all())->toBe([3, 2, 1]);
 });
 
 // ---------------------------------------------------------------------------
@@ -3434,6 +3472,51 @@ test('toTree() supports non-null root id', function () {
     expect(count($tree->first()['children']))->toBe(1);
 });
 
+test('toTree() keeps missing and null parents as roots with a custom root id', function () {
+    $c = Collection::make([
+        ['id' => 1],
+        ['id' => 2, 'parent_id' => null],
+        ['id' => 3, 'parent_id' => 0],
+        ['id' => 4, 'parent_id' => 1],
+        ['id' => 5, 'parent_id' => 99],
+    ]);
+
+    $tree = $c->toTree(rootId: 0);
+
+    expect($tree->pluck('id')->all())->toBe([1, 2, 3]);
+    expect($tree->get('0.children.0.id'))->toBe(4);
+});
+
+test('toTree() prefers exact IDs and falls back only to a unique integer match', function () {
+    $c = Collection::make([
+        ['id' => 1],
+        ['id' => '01'],
+        ['id' => 2, 'parent_id' => '01'],
+        ['id' => 3, 'parent_id' => '001'],
+        ['id' => 4, 'parent_id' => '1'],
+        ['id' => -5],
+        ['id' => 6, 'parent_id' => '-005'],
+    ]);
+
+    $tree = $c->toTree();
+    expect($tree->pluck('id')->all())->toBe([1, '01', -5]);
+    expect($tree->get('0.children.0.id'))->toBe(4);
+    expect($tree->get('1.children.0.id'))->toBe(2);
+    expect($tree->get('2.children.0.id'))->toBe(6);
+    expect($c->toTree(orphansAsRoots: true)->pluck('id')->all())->toBe([1, '01', 3, -5]);
+});
+
+test('toTree() matches integer strings without losing large ID precision', function () {
+    $c = Collection::make([
+        ['id' => '92233720368547758080', 'parent_id' => '000'],
+        ['id' => '92233720368547758081', 'parent_id' => 0],
+        ['id' => 1, 'parent_id' => '092233720368547758081'],
+    ])->toTree(rootId: 0);
+
+    expect($c->get('0.children'))->toBe([]);
+    expect($c->get('1.children.0.id'))->toBe(1);
+});
+
 test('toTree() returns multiple roots when they exist', function () {
     $c = Collection::make([
         ['id' => 1, 'parent_id' => null, 'name' => 'Root 1'],
@@ -3624,6 +3707,46 @@ test('getOrPut() supports dot-notation paths', function () {
     expect($c->getOrPut('meta.hits', 0))->toBe(5);
     $c->getOrPut('meta.misses', 0);
     expect($c->get('meta.misses'))->toBe(0);
+});
+
+test('getOrPut() uses one lazy value for every writable wildcard match', function () {
+    $c = Collection::make(['nodes' => new ArrayIterator([[], []])]);
+    $calls = 0;
+    $default = function () use (&$calls) {
+        return ++$calls;
+    };
+
+    expect($c->getOrPut('nodes.*.value', $default))->toBe(1);
+    expect($c->getOrPut('nodes.*.value', $default))->toBe([1, 1]);
+    expect($calls)->toBe(1);
+});
+
+test('getOrPut() reads a generator without requesting its default', function () {
+    $generator = (static function () {
+        yield 'named' => ['value' => null];
+    })();
+    $c = Collection::make(['nodes' => $generator]);
+
+    expect($c->getOrPut('nodes.*.value', fn () => throw new LogicException))->toBe(['named' => null]);
+});
+
+test('getOrPut() rejects missing wildcard destinations without requesting its default', function () {
+    $generator = (static function () {
+        yield [];
+    })();
+    $c = Collection::make(['empty' => [], 'scalar' => 1]);
+    $default = fn () => throw new LogicException;
+
+    foreach (['empty.*.new', '**.new', 'scalar.*.new'] as $path) {
+        expect(fn () => $c->getOrPut($path, $default))->toThrow(ItemNotFoundException::class);
+    }
+
+    expect($c->all())->toBe(['empty' => [], 'scalar' => 1]);
+
+    $c = Collection::make(['nodes' => $generator]);
+    expect(fn () => $c->getOrPut('nodes.*.new', $default))->toThrow(ItemNotFoundException::class);
+    expect(fn () => $c->getOrPut('nodes.0.new', $default))->toThrow(ItemNotFoundException::class);
+    expect($c->all())->toBe(['nodes' => $generator]);
 });
 
 // =============================================================================

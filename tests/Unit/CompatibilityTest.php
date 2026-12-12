@@ -75,6 +75,28 @@ test('reduce() passes the key', function () {
     expect(Collection::make(['a' => 1, 'b' => 2])->reduce(fn ($carry, $v, $k) => $carry.$k.$v, ''))->toBe('a1b2');
 });
 
+test('reduceWithKeys() is an alias of reduce()', function () {
+    $collection = Collection::make(['a' => 1, 4 => 2]);
+    $callback = static fn ($carry, $value, $key) => $carry.":{$key}={$value}";
+
+    expect($collection->reduceWithKeys($callback, 'start'))->toBe('start:a=1:4=2');
+    expect(Collection::make()->reduceWithKeys($callback, 'start'))->toBe('start');
+});
+
+test('reduceInto() passes the key and returns the original accumulator', function () {
+    $initial = new ArrayObject;
+    $collection = Collection::make(['a' => 1, 4 => 2]);
+    $callback = static function (ArrayObject $carry, int $value, string|int $key) {
+        $carry[$key] = $value * 2;
+
+        return 'ignored';
+    };
+
+    expect($collection->reduceInto($initial, $callback))->toBe($initial);
+    expect($initial->getArrayCopy())->toBe(['a' => 2, 4 => 4]);
+    expect(Collection::make()->reduceInto($initial, fn () => throw new LogicException))->toBe($initial);
+});
+
 test('reduceSpread() reduces to several values', function () {
     [$sum, $count] = Collection::make([1, 2, 3])->reduceSpread(fn ($sum, $count, $v) => [$sum + $v, $count + 1], 0, 0);
     expect([$sum, $count])->toBe([6, 3]);
@@ -93,6 +115,45 @@ test('mapInto() supports backed enums and passes the key', function () {
 // =============================================================================
 // Laravel methods added
 // =============================================================================
+
+test('getCachingIterator() preserves keys and passes the flags to SPL', function () {
+    $items = ['x' => 'alpha', 4 => 'beta'];
+    $collection = Collection::make($items);
+    $iterator = $collection->getCachingIterator(flags: CachingIterator::FULL_CACHE);
+
+    expect($iterator)->toBeInstanceOf(CachingIterator::class);
+    expect(iterator_to_array($iterator))->toBe($items);
+    expect($iterator->getCache())->toBe($items);
+
+    $default = $collection->getCachingIterator();
+    $default->rewind();
+    expect((string) $default)->toBe('alpha');
+});
+
+test('chunkBy() groups adjacent path values with loose equality and keeps keys', function () {
+    $rows = [
+        'a' => ['meta' => ['group' => 1]],
+        4 => ['meta' => ['group' => '1']],
+        'b' => ['meta' => ['group' => 2]],
+        7 => ['meta' => ['group' => 1]],
+    ];
+    $chunks = Collection::make($rows)->chunkBy('meta.group')->all();
+
+    expect($chunks[0])->toBeInstanceOf(Collection::class);
+    expect(array_map(fn (Collection $chunk) => $chunk->all(), $chunks))->toBe([
+        ['a' => $rows['a'], 4 => $rows[4]],
+        ['b' => $rows['b']],
+        [7 => $rows[7]],
+    ]);
+});
+
+test('chunkBy() passes item keys to its callback and accepts empty input', function () {
+    $collection = Collection::make([0 => 'a', 2 => 'b', 3 => 'c', 4 => 'd']);
+    $group = static fn ($value, $key) => $key % 2;
+
+    expect($collection->chunkBy($group)->toArray())->toBe([[0 => 'a', 2 => 'b'], [3 => 'c'], [4 => 'd']]);
+    expect(Collection::make()->chunkBy(fn () => throw new LogicException)->all())->toBe([]);
+});
 
 test('add() and unshift()', function () {
     $c = Collection::make([2]);

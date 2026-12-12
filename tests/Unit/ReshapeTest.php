@@ -54,12 +54,56 @@ test('rename() maps wildcards onto the target', function () {
     expect($c->rename('users.*.mail', 'emails.*')->all())->toBe(['users' => [[], []], 'emails' => ['a', 'b']]);
 });
 
-test('rename() with ** and filters', function () {
+test('rename() with **', function () {
     $c = Collection::make(['a' => ['e_mail' => 1, 'b' => ['e_mail' => 2]]]);
     expect($c->rename('**.e_mail', '**.email')->all())->toBe(['a' => ['email' => 1, 'b' => ['email' => 2]]]);
+});
 
-    $users = Collection::make(['users' => [['n' => 'a', 'old' => true], ['n' => 'b']]]);
-    expect($users->rename('users[?old].n', 'users.*.legacy_name')->get('users'))->toBe([['legacy_name' => 'a', 'old' => true], ['n' => 'b']]);
+test('rename() moves overlapping parents before renaming their children', function () {
+    $c = Collection::make(['x' => ['x' => ['x' => 1]], 'keep' => 2]);
+
+    expect($c->rename('**.x', '**.y')->all())->toBe(['y' => ['y' => ['y' => 1]], 'keep' => 2]);
+    expect($c->rename('x.**', 'y.**')->all())->toBe(['y' => ['x' => ['x' => 1]], 'keep' => 2]);
+    expect($c->get('x.x.x'))->toBe(1);
+});
+
+test('renameStrict() rejects an occupied null destination without changing the source', function () {
+    $user = (object) ['a' => 1, 'c' => 2, 'd' => null];
+    $c = Collection::make(['user' => $user, 'from' => 3, 'to' => null]);
+
+    expect($c->rename('from', 'to')->all())->toBe(['user' => $user, 'to' => 3]);
+    expect($c->renameStrict('to', 'to')->all())->toBe($c->all());
+    expect(fn () => $c->renameStrict(['user.a' => 'user.b', 'user.c' => 'user.d']))
+        ->toThrow(InvalidArgumentException::class);
+    expect((array) $user)->toBe(['a' => 1, 'c' => 2, 'd' => null]);
+    expect($c->renameStrict('from', 'new')->get('new'))->toBe(3);
+});
+
+test('rename() rejects different destinations for one concrete source', function () {
+    $c = Collection::make(['node' => ['x' => 1]]);
+
+    expect(fn () => $c->rename('**.**.x', '**.y.**'))->toThrow(InvalidArgumentException::class);
+    expect($c->all())->toBe(['node' => ['x' => 1]]);
+});
+
+test('renameStrict() detects an exact dotted destination', function () {
+    $c = Collection::make(['from' => 1, 'a.b' => null]);
+
+    expect(fn () => $c->renameStrict('from', 'a.b'))->toThrow(InvalidArgumentException::class);
+    expect($c->rename('from', 'a.b')->all())->toBe(['a.b' => 1]);
+});
+
+test('a failed strict rename leaves referenced source data intact', function () {
+    $array = ['a' => 1, 'b' => null];
+    $properties = ['a' => 2, 'b' => null];
+    $object = new stdClass;
+    $object->fields = &$properties;
+    $c = Collection::make(['array' => &$array, 'object' => $object]);
+
+    expect(fn () => $c->renameStrict(['array.a' => 'array.z', 'object.fields.a' => 'object.fields.z', 'array.z' => 'array.b']))
+        ->toThrow(InvalidArgumentException::class);
+    expect($array)->toBe(['a' => 1, 'b' => null]);
+    expect($properties)->toBe(['a' => 2, 'b' => null]);
 });
 
 test('rename() accepts a map and returns a new collection', function () {
@@ -123,6 +167,18 @@ test('remap() treats target paths literally', function () {
     expect(Collection::make([['a' => 1]])->remap(['x.*' => 'a'])->first())->toBe(['x' => ['*' => 1]]);
 });
 
+test('remap() clones objects along nested write paths', function () {
+    $profile = new ArrayObject(['age' => 20]);
+    $user = (object) ['profile' => $profile];
+    $c = Collection::make([['user' => $user, 'new_age' => 21]]);
+    $result = $c->remap(['user' => 'user', 'user.profile.age' => 'new_age']);
+
+    expect($result->get('0.user.profile.age'))->toBe(21);
+    expect($result->get('0.user'))->not->toBe($user);
+    expect($result->get('0.user.profile'))->not->toBe($profile);
+    expect($c->get('0.user.profile.age'))->toBe(20);
+});
+
 // =============================================================================
 // cast()
 // =============================================================================
@@ -150,6 +206,16 @@ test('cast() array, json, object and collection', function () {
     expect($r['c'])->toBeInstanceOf(Collection::class)->and($r['c']->all())->toBe([1, 2]);
 });
 
+test('cast() to object returns stdClass for PHP and JSON lists', function () {
+    $c = Collection::make([['list' => [1, 2]], ['list' => '[1,2]']]);
+    $objects = $c->cast('list', 'object')->pluck('list');
+
+    foreach ($objects as $object) {
+        expect($object)->toBeInstanceOf(stdClass::class);
+        expect((array) $object)->toBe([1, 2]);
+    }
+});
+
 test('cast() dates', function () {
     $c = Collection::make([['at' => '2026-10-07 10:30', 'd' => '07.10.2026', 'ts' => 0]]);
     $r = $c->cast(['at' => 'datetime', 'd' => 'date:d.m.Y', 'ts' => 'datetime'])->first();
@@ -161,6 +227,13 @@ test('cast() dates', function () {
     expect($c->cast('at', 'timestamp')->first()['at'])->toBeInt();
     expect(get_class($c->cast('at', DateTime::class)->first()['at']))->toBe(DateTime::class);
     expect(fn () => $c->cast('d', 'date:Y-m-d'))->toThrow(InvalidArgumentException::class);
+});
+
+test('cast() with an explicit date format rejects invalid calendar dates', function () {
+    $c = Collection::make([['d' => '2025-02-31']]);
+
+    expect(fn () => $c->cast('d', 'date:Y-m-d'))->toThrow(InvalidArgumentException::class);
+    expect($c->get('0.d'))->toBe('2025-02-31');
 });
 
 test('cast() enums and classes', function () {
@@ -204,11 +277,10 @@ test('cast() keeps null for named casters and skips missing paths', function () 
     expect($c->cast(['a' => 'int', 'b' => 'int'])->all())->toBe([['a' => null], ['b' => 1]]);
 });
 
-test('cast() works with wildcards, filters and **', function () {
-    $c = Collection::make([['items' => [['q' => '2', 'on' => true], ['q' => '5']], 'meta' => ['q' => '1']]]);
+test('cast() works with wildcards and **', function () {
+    $c = Collection::make([['items' => [['q' => '2'], ['q' => '5']], 'meta' => ['q' => '1']]]);
 
     expect($c->cast('items.*.q', 'int')->get('0.items.*.q'))->toBe([2, 5]);
-    expect($c->cast('items[?on].q', 'int')->get('0.items.*.q'))->toBe([2, '5']);
     expect($c->cast('**.q', 'int')->get('0.meta.q'))->toBe(1);
 });
 

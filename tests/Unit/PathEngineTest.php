@@ -4,6 +4,44 @@ declare(strict_types=1);
 
 use Collection\Collection;
 
+final class ReadonlyPathFixture
+{
+    public readonly array $records;
+
+    public function __construct(public readonly object $record)
+    {
+        $this->records = [$record];
+    }
+}
+
+test('set, put and array access prefer an exact top-level key', function () {
+    $c = Collection::make(['a.b' => null, 'a' => ['b' => 2]]);
+    $c->set('a.b', 3, overwrite: false);
+    expect($c->get('a.b'))->toBeNull();
+
+    $c->set('a.b', 3);
+    expect($c->get('a.b'))->toBe(3);
+
+    $c->put('a.b', 4);
+    expect($c['a.b'])->toBe(4);
+
+    $c['a.b'] = 5;
+    expect($c->all())->toBe(['a.b' => 5, 'a' => ['b' => 2]]);
+});
+
+test('has and hasAny include additional paths after an array', function () {
+    $c = Collection::make(['a' => 1]);
+
+    expect($c->has(['a'], 'missing'))->toBeFalse();
+    expect($c->hasAny(['missing'], 'a'))->toBeTrue();
+});
+
+test('an array path treats a wildcard segment as a literal key', function () {
+    $c = Collection::make([['tags' => ['*' => 'literal', 'other' => 'other']]]);
+
+    expect($c->pluck(['tags', '*'])->all())->toBe(['literal']);
+});
+
 // =============================================================================
 // Escaping & exact keys
 // =============================================================================
@@ -225,6 +263,58 @@ test('dot() keeps empty arrays and undot() restores them', function () {
 
 test('undot() does not treat the wildcard specially', function () {
     expect(Collection::make(['a.*' => 1])->undot()->all())->toBe(['a' => ['*' => 1]]);
+});
+
+test('dot and undot preserve empty keys at different levels', function () {
+    $items = ['' => ['' => ['a' => 1]], 'b' => ['' => ['c' => 2]]];
+    $dotted = Collection::make($items)->dot();
+
+    expect($dotted->all())->toBe(['..a' => 1, 'b..c' => 2]);
+    expect($dotted->undot()->all())->toBe($items);
+});
+
+test('dot and undot distinguish dotted, escaped and nested keys', function () {
+    $items = ['a.b' => 1, 'a' => ['b' => 2], 'a\.b' => ['' => 3], '\@/a/b' => 4];
+    $dotted = Collection::make($items)->dot();
+
+    expect($dotted->all())->toHaveCount(4);
+    expect($dotted->undot()->all())->toBe($items);
+});
+
+test('dot and undot handle ambiguous boundaries with a multi-character delimiter', function () {
+    $items = ['a:' => ['b' => 1], 'a' => [':b' => 2], 'plain' => ['child' => 3]];
+    $dotted = (new Collection($items, delimiter: '::'))->dot();
+
+    expect($dotted->get('plain::child'))->toBe(3);
+    expect($dotted->undot()->all())->toBe($items);
+});
+
+test('set and forget can mutate an object held in a readonly property', function () {
+    $record = (object) ['value' => 1];
+    $dto = new ReadonlyPathFixture($record);
+    $c = Collection::make(['dto' => $dto]);
+
+    $c->set('dto.record.value', 2);
+    expect($record->value)->toBe(2);
+    $c->forget('dto.record.value');
+    expect((array) $record)->toBe([]);
+    expect($dto->record)->toBe($record);
+});
+
+test('readonly arrays and copy operations fail before changing shared children', function () {
+    $record = (object) ['value' => 1];
+    $dto = new ReadonlyPathFixture($record);
+    $c = Collection::make(['dto' => $dto]);
+
+    expect(fn () => $c->set('dto.records.0.value', 2))->toThrow(Error::class);
+    expect(fn () => $c->forget('dto.records.0.value'))->toThrow(Error::class);
+    expect(fn () => $c->except('dto.record.value'))->toThrow(Error::class);
+    expect(fn () => $c->mapPath('record.value', fn ($value) => $value + 1))->toThrow(Error::class);
+    expect($c->set('dto.records.0.value', 2, overwrite: false)->get('dto.records.0.value'))->toBe(1);
+    expect($c->set('dto.records.*.value', 2, overwrite: false)->get('dto.records.*.value'))->toBe([1]);
+    expect($c->except('dto.record.missing')->get('dto.record.value'))->toBe(1);
+    expect($c->mapPath('record.missing', fn () => 2)->get('dto.record.value'))->toBe(1);
+    expect($record->value)->toBe(1);
 });
 
 // =============================================================================
