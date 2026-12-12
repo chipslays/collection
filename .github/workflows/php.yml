@@ -8,12 +8,13 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         php: [ '8.4', '8.5' ]
-    name: PHP ${{ matrix.php }}
+    name: PHP ${{ matrix.php }} on ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v4
 
@@ -21,6 +22,7 @@ jobs:
       uses: shivammathur/setup-php@v2
       with:
         php-version: ${{ matrix.php }}
+        extensions: mbstring
         tools: composer:v2
         coverage: none
 
@@ -36,13 +38,7 @@ jobs:
           ${{ runner.os }}-php-${{ matrix.php }}-
 
     - name: Install dependencies
-      run: composer update --prefer-dist --no-progress
+      run: composer update --prefer-dist --no-interaction --no-progress
 
-    - name: Code style (Pint)
-      run: composer run-script lint
-
-    - name: Static analysis
-      run: composer run-script analyse
-
-    - name: Run test suite
-      run: composer run-script test
+    - name: Verify
+      run: composer verify

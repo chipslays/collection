@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use Collection\Collection;
+use Random\Engine\Mt19937;
+use Random\Randomizer;
 
 function queryData(): Collection
 {
@@ -78,6 +80,42 @@ test('** emits reusable paths even when an exact key shadows a result', function
     expect($c->pull('\@/a/b'))->toBe(6);
     expect($c->has('\@/a/b'))->toBeFalse();
     expect($c->get('\@/%5C%40%2Fa%2Fb'))->toBe(4);
+});
+
+test('generated path keys round-trip with a fixed seed', function () {
+    $random = new Randomizer(new Mt19937(1080));
+    $keys = [
+        '', 'a', 'b', '.', 'a.b', 'a\.b', ':', 'a:', ':b', '/', 'a/b', '\@',
+        '\@/a/b', '*', '**', '*[a]', '0', '01', '[', '[[', 'a@/', "\0", 'λ',
+    ];
+
+    foreach (['.', '::', '->', 'aa', '@/', '['] as $delimiter) {
+        for ($case = 0; $case < 180; $case++) {
+            $items = [];
+
+            for ($value = 0; $value < 10; $value++) {
+                $key = $keys[$random->getInt(0, count($keys) - 1)];
+                $child = $keys[$random->getInt(0, count($keys) - 1)];
+                $items[$key] = $value % 2 ? $value : [$child => $value];
+            }
+
+            $wildcard = array_key_exists('**', $items) ? '#' : '*';
+            $c = new Collection($items, wildcard: $wildcard, delimiter: $delimiter);
+            $context = "Delimiter {$delimiter}, case {$case}";
+
+            expect($c->dot()->undot()->all())->toBe($items, $context);
+
+            $matches = $c->get($wildcard.$wildcard);
+            $readBack = [];
+
+            foreach ($matches as $path => $match) {
+                $readBack[$path] = $c->get($path);
+            }
+
+            expect($matches)->toHaveKey('\@');
+            expect($readBack)->toBe($matches, $context);
+        }
+    }
 });
 
 test('value and find read generators once and preserve null and wildcard keys', function () {

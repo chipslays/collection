@@ -14,7 +14,7 @@ $laravelCollection = new \Illuminate\Support\Collection($c->all());
 
 ## Method availability
 
-The package provides every method in that list except `lazy()`. It materializes its input when the collection is created.
+The package provides every method in that list except `lazy()`. It materializes its input when the collection is created. The [path guide](paths.md#argument-forms) describes which arguments are paths, how missing values differ from `null`, and which methods mutate the collection.
 
 ## Named arguments and signatures
 

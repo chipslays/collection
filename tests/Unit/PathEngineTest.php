@@ -42,6 +42,64 @@ test('an array path treats a wildcard segment as a literal key', function () {
     expect($c->pluck(['tags', '*'])->all())->toBe(['literal']);
 });
 
+test('path reads and writes distinguish a stored null from a missing key', function () {
+    $c = Collection::make(['user' => ['email' => null]]);
+    $calls = 0;
+    $fallback = static function () use (&$calls) {
+        $calls++;
+
+        return 'fallback';
+    };
+
+    expect($c->get('user.email', $fallback))->toBeNull();
+    expect($c->has('user.email'))->toBeTrue();
+    expect(isset($c['user.email']))->toBeFalse();
+    expect($c->getOrPut('user.email', $fallback))->toBeNull();
+    expect($c->set('user.email', 'changed', overwrite: false))->toBe($c);
+    expect($calls)->toBe(0);
+
+    expect($c->get('user.missing', $fallback))->toBe('fallback');
+    expect($c->has('user.missing'))->toBeFalse();
+    expect($c->getOrPut('user.missing', $fallback))->toBe('fallback');
+    expect($c->get('user.missing'))->toBe('fallback');
+    expect($calls)->toBe(2);
+
+    expect($c->pull('user.email', $fallback))->toBeNull();
+    expect($c->has('user.email'))->toBeFalse();
+    expect($calls)->toBe(2);
+});
+
+test('path transformations return a new collection while set and forget mutate in place', function () {
+    $profile = (object) ['email' => null];
+    $c = Collection::make([['profile' => $profile]]);
+
+    $mapped = $c->mapPath('profile.email', fn () => 'updated');
+    $pruned = $c->except('0.profile.email');
+
+    expect($mapped)->not->toBe($c);
+    expect($mapped->get('0.profile.email'))->toBe('updated');
+    expect($pruned->has('0.profile.email'))->toBeFalse();
+    expect($c->has('0.profile.email'))->toBeTrue();
+    expect($profile->email)->toBeNull();
+
+    expect($c->set('0.profile.email', 'updated'))->toBe($c);
+    expect($profile->email)->toBe('updated');
+    expect($c->forget('0.profile.email'))->toBe($c);
+    expect($c->has('0.profile.email'))->toBeFalse();
+});
+
+test('sorting criteria and grouping levels use arrays of paths', function () {
+    $rows = Collection::make([
+        ['team' => 'B', 'profile' => ['rank' => 1]],
+        ['team' => 'A', 'profile' => ['rank' => 2]],
+        ['team' => 'A', 'profile' => ['rank' => 1]],
+    ]);
+
+    expect($rows->sortBy(['team', 'profile.rank'])->keys()->all())->toBe([2, 1, 0]);
+    expect($rows->groupBy(['team', 'profile.rank'])->get('A.1.0'))
+        ->toBe(['team' => 'A', 'profile' => ['rank' => 1]]);
+});
+
 // =============================================================================
 // Escaping & exact keys
 // =============================================================================

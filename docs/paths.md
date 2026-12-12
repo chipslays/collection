@@ -8,6 +8,9 @@
 - [Recursive descent `**`](#recursive-descent-)
 - [Objects, ArrayAccess and nested collections](#objects-arrayaccess-and-nested-collections)
 - [Keys containing dots](#keys-containing-dots)
+- [Argument forms](#argument-forms)
+- [Missing and null values](#missing-and-null-values)
+- [Changes in place and copies](#changes-in-place-and-copies)
 - [Custom wildcard and delimiter](#custom-wildcard-and-delimiter)
 - [ArrayAccess](#arrayaccess)
 - [Where paths work](#where-paths-work)
@@ -133,7 +136,7 @@ A `readonly` property can hold a mutable object. `set()` and `forget()` can chan
 
 ## Keys containing dots
 
-An exact top-level key always wins, so data from `dot()` or keys like domain names just work:
+An ordinary string path resolves to an exact top-level key first. This also covers keys that contain dots:
 
 ```php
 Collection::make(['example.com' => 1])->get('example.com'); // 1
@@ -151,7 +154,32 @@ Within an ordinary path, `\.`, `\*`, `\[` and `\\` are escapes. Other backslashe
 
 A path starting with `\@/` uses literal, slash-separated segments. Encode special characters within each segment as with PHP's `rawurlencode()`. For example, `\@/a/b` reads the nested key even if a top-level key named `a.b` also exists, and `\@/a%2Fb` reads a single key named `a/b`. Recursive descent and `dot()` use this form when an ordinary path would be ambiguous.
 
-Methods such as `pluck()` and `sum()` accept an array of literal segments, for example `pluck(['hosts', 'example.com'])`. An array passed to `sortBy()` supplies several sort criteria. An array passed to `groupBy()` supplies grouping levels. For a single literal path in those methods, use an escaped string path.
+---
+
+## Argument forms
+
+| Method family | String argument | Array argument |
+|---|---|---|
+| `get`, `set`, `put`, `pull`, `getOrPut` | One path, with exact top-level key precedence | — |
+| `has`, `hasAny`, `forget`, `only`, `except`, `select` | One path | Several paths |
+| `pluck`, `sum`, `value`, `find`, `mapPath` | One path inside an item | The literal segments of one path |
+| `sortBy`, `sortByDesc` | One sort path | Several sort criteria |
+| `groupBy` | One group path | Several grouping levels |
+
+`select()`, `pluck()` and the other item methods apply paths to each item. For example, `pluck(['hosts', 'example.com'])` and `pluck('hosts.example\.com')` both read a literal `example.com` key inside `hosts`. Use the escaped string form for one path in `sortBy()` or `groupBy()`.
+
+## Missing and null values
+
+- `get()` and `value()` return a stored `null`. They evaluate the default only if there is no match. `value()` checks items in order and returns the first existing match.
+- `has()` counts a stored `null` as present. `isset($c[$path])` checks whether `get($path)` returns a non-null result.
+- `get('items.*.email')` preserves the keys of matches, including matches with a `null` email. It skips children with a missing email. A trailing `*` on an empty container returns an empty array, and `has()` reports no matches there.
+- `pluck()` and `whereNull()` treat missing item paths as `null`. Use presence checks when the difference matters.
+- `get()`, `get(null)` and `get('\@')` read the collection root. `get('')` reads the empty-string key.
+
+## Changes in place and copies
+
+- `set()`, `put()`, `forget()`, `remove()`, `pull()`, `getOrPut()` and bracket writes change the current collection. Setting a path with `overwrite: false` preserves existing values, including `null`. `getOrPut()` returns an existing `null` without evaluating the fallback.
+- `only()`, `except()`, `select()`, `mapPath()`, `rename()`, `remap()` and `cast()` return a new collection. When a copy operation writes through an object, it clones objects along that write path. Objects carried into the result directly can still be shared.
 
 ---
 
