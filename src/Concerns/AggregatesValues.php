@@ -307,6 +307,8 @@ trait AggregatesValues
      *
      * Keys are normalised: null -> '', true/false -> 1/0, enums -> their value.
      *
+     * @return static<array-key, positive-int>
+     *
      * @example countBy()                                      // ['a' => 2, 'b' => 1]
      * @example countBy('role')
      * @example countBy(fn($u) => $u['active'] ? 'on' : 'off')

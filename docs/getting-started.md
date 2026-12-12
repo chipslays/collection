@@ -11,6 +11,7 @@
   - [Conditions (where-style arguments)](#conditions-where-style-arguments)
   - [Missing paths read as null](#missing-paths-read-as-null)
 - [Exceptions](#exceptions)
+- [PHPDoc types](#phpdoc-types)
 - [Extending the class](#extending-the-class)
 
 ---
@@ -140,6 +141,21 @@ Inside items, a path that does not exist reads as `null`, exactly like Laravel's
 | `JsonException` | invalid JSON in `make()`/`fromJson()`/`toJson()` | |
 
 ---
+
+## PHPDoc types
+
+`Collection<TKey, TValue>` describes the keys and values in a collection. PHPStan and editors can infer both types when `make()` or `collection()` receives a typed array or iterable.
+
+```php
+/** @var array<string, User> $usersById */
+$users = Collection::make($usersById);
+$first = $users->first();                    // User|null
+$active = $users->filter(fn ($user) => $user->active);
+$names = $active->map(fn ($user) => $user->name);
+$allNames = $names->all();                   // array<string, string>
+```
+
+`filter()` keeps the original types, `map()` changes the value type, and iteration preserves both types. Inputs such as JSON strings use `array-key` and `mixed` for their key and value types.
 
 ## Extending the class
 

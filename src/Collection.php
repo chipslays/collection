@@ -40,8 +40,8 @@ use WeakMap;
  *   get('users.*[id].name')             // ... or replaced by each child's 'id'
  *   get('hosts.example\.com')           // escaped delimiter
  *
- * Methods that transform return a new collection and preserve keys, exactly
- * like Laravel. Methods that mutate (set/put/push/pop/shift/prepend/forget/
+ * Methods that transform return a new collection and generally preserve keys.
+ * Methods that mutate (set/put/push/pop/shift/prepend/forget/
  * pull/splice/transform/clear) change the collection in place.
  *
  * Subclasses must keep the constructor signature: methods create new
@@ -49,21 +49,28 @@ use WeakMap;
  *
  * @phpstan-consistent-constructor
  *
- * @template-implements ArrayAccess<array-key, mixed>
- * @template-implements IteratorAggregate<array-key, mixed>
+ * @template TKey of array-key
+ * @template TValue
+ *
+ * @implements Arrayable<TKey, mixed>
+ * @implements ArrayAccess<array-key, mixed>
+ * @implements IteratorAggregate<TKey, TValue>
  */
 class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate, JsonSerializable, Stringable
 {
     use AggregatesValues;
     use Conditionable;
+
+    /** @use FiltersItems<TKey, TValue> */
     use FiltersItems;
+
     use Macroable;
     use ReshapesItems;
     use ResolvesPaths;
     use SortsItems;
 
     /**
-     * @var array<array-key, mixed>
+     * @var array<TKey, TValue>
      */
     protected array $items = [];
 
@@ -84,8 +91,9 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * Create a collection from any arrayable value, optionally with a custom wildcard and path delimiter.
      *
-     * @param  mixed  $items  Array, collection, Arrayable, Traversable, JsonSerializable,
-     *                        object with toArray(), or a single value (wrapped).
+     * @template TInput
+     *
+     * @param  iterable<TKey, TValue>|TInput  $items
      *
      * @throws InvalidArgumentException on an unusable wildcard/delimiter pair
      *
@@ -119,8 +127,23 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * Create a collection from any arrayable value.
      *
-     * A string holding a JSON array or object is decoded; any other string
-     * is wrapped as a single item (Laravel behaviour).
+     * A string holding a JSON array or object is decoded. Any other string
+     * is wrapped as a single item.
+     *
+     * @template TMakeKey of array-key
+     * @template TMakeValue
+     * @template TArrayableKey of array-key
+     * @template TArrayableValue
+     * @template TInput
+     *
+     * @param  iterable<TMakeKey, TMakeValue>|Arrayable<TArrayableKey, TArrayableValue>|TInput  $items
+     * @return static<TMakeKey, TMakeValue>
+     *
+     * @phpstan-return ($items is self ? static<TMakeKey, TMakeValue> : (
+     *     $items is Arrayable ? static<TArrayableKey, TArrayableValue> : (
+     *         $items is iterable ? static<TMakeKey, TMakeValue> : static<array-key, mixed>
+     *     )
+     * ))
      *
      * @throws JsonException
      *
@@ -141,6 +164,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * Create a collection from a JSON array or object.
      *
      * $depth and $flags are passed to json_decode(); JSON_THROW_ON_ERROR is always on.
+     *
+     * @return static<array-key, mixed>
      *
      * @throws JsonException on invalid JSON
      * @throws InvalidArgumentException when the JSON is not an array or object
@@ -500,6 +525,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * The underlying array, unchanged.
      *
+     * @return array<TKey, TValue>
+     *
      * @example make([1, 2])->all()  // [1, 2]
      */
     public function all(): array
@@ -809,6 +836,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * Cartesian product with the given lists.
      *
+     * @return static<int, covariant array<array-key, mixed>>
+     *
      * @example make([1, 2])->crossJoin(['a', 'b'])  // [[1,'a'], [1,'b'], [2,'a'], [2,'b']]
      */
     public function crossJoin(mixed ...$lists): static
@@ -834,6 +863,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * Zip with other lists: a collection of collections holding the i-th values.
      * Shorter lists are padded with null.
+     *
+     * @return static<int, covariant static<covariant array-key, mixed>>
      *
      * @example make([1, 2])->zip(['a', 'b'])  // [[1, 'a'], [2, 'b']]
      */
@@ -1012,6 +1043,11 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      *
      * Built-in functions receive only the value: map('trim') is safe.
      *
+     * @template TMappedValue
+     *
+     * @param  callable(TValue, TKey): TMappedValue  $callback
+     * @return static<TKey, TMappedValue>
+     *
      * @example map(fn($item, $key) => $item * 2)
      * @example map('trim')
      */
@@ -1048,6 +1084,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * Group values by the single [key => value] pair each callback returns (plain arrays).
      *
+     * @return static<array-key, non-empty-list<mixed>>
+     *
      * @example mapToDictionary(fn($u) => [$u['dept'] => $u['name']])
      */
     public function mapToDictionary(callable $callback): static
@@ -1069,6 +1107,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
 
     /**
      * Like mapToDictionary(), but every group is a collection.
+     *
+     * @return static<array-key, static<int, mixed>>
      *
      * @example mapToGroups(fn($user) => [$user['role'] => $user['name']])  // ['admin' => ['Ann', 'Bob'], 'user' => ['Cid']]
      */
@@ -1106,6 +1146,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
 
     /**
      * Map each item into a new $class($item, $key); backed enums use $class::from($item).
+     *
+     * @return static<TKey, covariant object>
      *
      * @example mapInto(Money::class)
      * @example mapInto(Status::class)  // backed enum, uses Status::from($item)
@@ -1437,6 +1479,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * Rows become columns; missing cells are null.
      *
+     * @return static<int, non-empty-list<mixed>>
+     *
      * @example make([[1, 2], [3, 4]])->transpose()  // [[1, 3], [2, 4]]
      */
     public function transpose(): static
@@ -1562,6 +1606,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * Keep only the given paths inside every item (keys preserved).
      *
+     * @return ($keys is null ? static<TKey, TValue> : static<TKey, array<array-key, mixed>>)
+     *
      * @example select('id', 'name')
      * @example select(['id', 'user.email'])
      */
@@ -1580,6 +1626,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * Group items by a path, a callback, or several levels.
      *
      * When the group value is an array the item joins every group in it.
+     *
+     * @return static<array-key, covariant static<covariant array-key, mixed>>
      *
      * @example groupBy('role')
      * @example groupBy(['country', 'city'])            // nested groups
@@ -1966,6 +2014,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * Chunks of $size; an empty collection for $size < 1.
      *
+     * @return static<int, covariant static<covariant array-key, TValue>>
+     *
      * @example make([1, 2, 3, 4, 5])->chunk(2, preserveKeys: false)  // [[1, 2], [3, 4], [5]]
      * @example make([1, 2, 3])->chunk(2)  // [[0 => 1, 1 => 2], [2 => 3]] - keys are preserved by default
      */
@@ -1983,6 +2033,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
 
     /**
      * Start a new chunk whenever $callback($item, $key, $currentChunk) returns false.
+     *
+     * @return static<int, static<TKey, TValue>>
      *
      * @example chunkWhile(fn($v, $k, $chunk) => $v === $chunk->last() + 1)  // consecutive runs
      */
@@ -2009,6 +2061,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
 
     /**
      * Group adjacent items whose path values or callback results compare equal.
+     *
+     * @return static<int, static<TKey, TValue>>
      */
     public function chunkBy(mixed $key): static
     {
@@ -2021,6 +2075,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
 
     /**
      * Sliding windows of $size items, advancing $step items each time.
+     *
+     * @return static<int, covariant static<TKey, TValue>>
      *
      * @throws InvalidArgumentException when $size or $step < 1
      *
@@ -2049,6 +2105,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * Split into $numberOfGroups groups whose sizes differ by at most one.
      *
+     * @return static<int, static<array-key, TValue>>
+     *
      * @throws InvalidArgumentException when $numberOfGroups < 1
      *
      * @example make(range(1, 10))->split(3)  // sizes 4, 3, 3
@@ -2076,6 +2134,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
 
     /**
      * Split into $numberOfGroups groups, filling the first groups completely.
+     *
+     * @return static<int, covariant static<covariant array-key, TValue>>
      *
      * @throws InvalidArgumentException when $numberOfGroups < 1
      *
@@ -2427,6 +2487,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * Iterate over the items, so a collection can be used in foreach.
      *
+     * @return Traversable<TKey, TValue>
+     *
      * @example foreach ($collection as $key => $item) { ... }
      */
     #[Override]
@@ -2538,6 +2600,12 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
 
     /**
      * A new collection with the same wildcard and delimiter.
+     *
+     * @template TNewKey of array-key
+     * @template TNewValue
+     *
+     * @param  array<TNewKey, TNewValue>  $items
+     * @return static<TNewKey, TNewValue>
      */
     protected function newInstance(array $items = []): static
     {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Collection\Concerns;
 
+use Closure;
 use Collection\Exceptions\ItemNotFoundException;
 use Collection\Exceptions\MultipleItemsFoundException;
 use InvalidArgumentException;
@@ -22,6 +23,9 @@ use WeakMap;
  *   ('path', '>=', $value)   -> any of = == === != <> !== < > <= >= <=>
  *
  * A missing path reads as null, like Laravel's data_get().
+ *
+ * @template TKey of array-key
+ * @template TValue
  */
 trait FiltersItems
 {
@@ -30,6 +34,9 @@ trait FiltersItems
      *
      * Same arguments as where(), except that ('path', $value) compares
      * strictly (===). Use where() for Laravel's loose comparison.
+     *
+     * @param  (callable(TValue, TKey): mixed)|string|int|array|null  $callback
+     * @return static<TKey, TValue>
      *
      * @example filter()
      * @example filter(fn($v, $k) => $v > 1)
@@ -40,7 +47,7 @@ trait FiltersItems
     public function filter(mixed $callback = null, mixed $operator = null, mixed $value = null): static
     {
         if (func_num_args() === 0 || ($callback === null && func_num_args() === 1)) {
-            return $this->newInstance(array_filter($this->items));
+            return $this->filteredInstance(array_filter($this->items));
         }
 
         return $this->filterBy(func_get_args(), strictPair: true, keep: true);
@@ -56,7 +63,7 @@ trait FiltersItems
     public function reject(mixed $callback = null, mixed $operator = null, mixed $value = null): static
     {
         if (func_num_args() === 0 || ($callback === null && func_num_args() === 1)) {
-            return $this->newInstance(array_filter($this->items, static fn ($item) => !$item));
+            return $this->filteredInstance(array_filter($this->items, static fn ($item) => !$item));
         }
 
         return $this->filterBy(func_get_args(), strictPair: true, keep: false);
@@ -283,6 +290,8 @@ trait FiltersItems
     /**
      * Split into [passing, failing] collections (keys preserved).
      *
+     * @return static<int, static<TKey, TValue>>
+     *
      * @example [$admins, $others] = $users->partition('role', 'admin')
      * @example [$even, $odd] = $numbers->partition(fn($n) => $n % 2 === 0)
      */
@@ -305,6 +314,12 @@ trait FiltersItems
 
     /**
      * First item, or the first passing $callback. $default may be a Closure.
+     *
+     * @template TDefault
+     *
+     * @param  (callable(TValue, TKey): mixed)|null  $callback
+     * @param  TDefault|(Closure(): TDefault)  $default
+     * @return TValue|TDefault
      *
      * @example first()
      * @example first(fn($u) => $u['active'], 'nobody')
@@ -803,10 +818,23 @@ trait FiltersItems
     }
 
     /**
+     * Keep the original key and value types after narrowing a subset.
+     *
+     * @param  array<TKey, TValue>  $items
+     * @return static<TKey, TValue>
+     */
+    private function filteredInstance(array $items): static
+    {
+        return $this->newInstance($items);
+    }
+
+    /**
      * Keep (or drop) items matching where()-style arguments.
      *
      * A path condition reads every value in one pass and compares in a plain
      * loop - no per-item callbacks. $strictPair makes ('path', $value) use ===.
+     *
+     * @return static<TKey, TValue>
      */
     private function filterBy(array $arguments, bool $strictPair, bool $keep): static
     {
