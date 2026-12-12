@@ -134,7 +134,7 @@ Inside items, a path that does not exist reads as `null`, exactly like Laravel's
 
 | Exception | Thrown by | Extends |
 |---|---|---|
-| `Collection\Exceptions\ItemNotFoundException` | `sole()`, `firstOrFail()` | `UnderflowException` 👉 `RuntimeException` |
+| `Collection\Exceptions\ItemNotFoundException` | `sole()`, `firstOrFail()`, `remapStrict()` | `UnderflowException` 👉 `RuntimeException` |
 | `Collection\Exceptions\MultipleItemsFoundException` | `sole()` (has `getCount()`) | `OverflowException` 👉 `RuntimeException` |
 | `InvalidArgumentException` | bad operator, bad pattern, invalid sizes/steps, bad wildcard/delimiter, scalar JSON | |
 | `UnexpectedValueException` | `ensure()`, `reduceSpread()` | |
@@ -174,3 +174,5 @@ UserCollection::make($users)->active()->sortBy('name'); // still a UserCollectio
 ```
 
 `toBase()` turns any subclass back into a plain `Collection`.
+
+Overrides of path methods such as `get()` and `set()` must accept all types in the parent signature, including [`Collection\Path`](paths.md#literal-path-objects).

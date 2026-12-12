@@ -4,7 +4,7 @@
 
 All path arguments support [dot-notation and wildcards](paths.md).
 
-- Reading: [get](#get) · [collect](#collect) · [all / toArray](#all--toarray) · [keys](#keys) · [values](#values) · [count](#count)
+- Reading: [get](#get) · [matchPaths](#matchpaths) · [collect](#collect) · [all / toArray](#all--toarray) · [keys](#keys) · [values](#values) · [count](#count)
 - Checking: [has](#has) · [hasAny](#hasany) · [hasAll / hasKey](#hasall--haskey) · [isEmpty / isNotEmpty](#isempty--isnotempty) · [isList / isAssoc](#islist--isassoc)
 - Writing (in place): [set / put](#set--put) · [getOrPut](#getorput) · [forget / remove](#forget--remove) · [pull](#pull) · [push / add](#push--add) · [prepend / unshift](#prepend--unshift) · [pop / shift](#pop--shift) · [splice](#splice) · [transform](#transform) · [clear](#clear)
 - Copying: [insert](#insert) · [copy](#copy)
@@ -17,7 +17,7 @@ All path arguments support [dot-notation and wildcards](paths.md).
 ### get()
 
 ```php
-get(string|int|null $path = null, mixed $default = null): mixed
+get(string|int|Path|null $path = null, mixed $default = null): mixed
 ```
 
 Value at a path, or `$default`. A `Closure` default is only called when the path is missing. Without a path returns all items.
@@ -28,10 +28,18 @@ $c->get('users.*.email');
 $c->get('user.avatar', fn() => gravatar($email));
 ```
 
+### matchPaths()
+
+```php
+matchPaths(string|int|array|Path $path): static
+```
+
+Returns concrete `Path` and value pairs for a path or wildcard query. See [matching concrete paths](paths.md#matching-concrete-paths) for the result shape and an example.
+
 ### collect()
 
 ```php
-collect(string|int|null $path = null, mixed $default = null): static
+collect(string|int|Path|null $path = null, mixed $default = null): static
 ```
 
 The value at a path as a new collection.
@@ -47,7 +55,7 @@ $c->collect('orders')->where('status', 'paid')->sum('total');
 ### keys()
 
 ```php
-keys(string|int|null $path = null): static
+keys(string|int|Path|null $path = null): static
 ```
 
 ```php
@@ -62,7 +70,7 @@ A new collection with keys `0..n-1`.
 ### count()
 
 ```php
-count(string|int|null $path = null): int
+count(string|int|Path|null $path = null): int
 ```
 
 Number of items, or of the value at a path (a scalar counts as 1, missing or `null` as 0).
@@ -79,7 +87,7 @@ count($c);          // Countable
 ### has()
 
 ```php
-has(string|int|array $key, string|int ...$more): bool
+has(string|int|array|Path $key, string|int|Path ...$more): bool
 ```
 
 `true` when **all** paths exist. A key holding `null` exists - use `isset($c['path'])` to require a non-null value.
@@ -112,8 +120,8 @@ Whether keys are `0..n-1` in order (`array_is_list()`), or not.
 ### set / put
 
 ```php
-set(string|int $path, mixed $value = null, bool $overwrite = true): static
-put(string|int $key, mixed $value): static
+set(string|int|Path $path, mixed $value = null, bool $overwrite = true): static
+put(string|int|Path $key, mixed $value): static
 ```
 
 Creates missing levels. Wildcards write to every match. With `overwrite: false` only missing paths are filled (handy for defaults).
@@ -127,7 +135,7 @@ $c->set('settings.theme', 'light', overwrite: false);
 ### getOrPut()
 
 ```php
-getOrPut(string|int $path, mixed $value): mixed
+getOrPut(string|int|Path $path, mixed $value): mixed
 ```
 
 Returns the value if the path exists. For a missing path, it locates the destinations, evaluates `$value` if it is a `Closure`, stores the value and returns it. A wildcard can fill several destinations with the same value. If there is no writable destination, it throws `ItemNotFoundException` before calling the closure.
@@ -139,7 +147,7 @@ $token = $c->getOrPut('cache.token', fn() => bin2hex(random_bytes(16)));
 ### forget / remove
 
 ```php
-forget(mixed $keys, string|int ...$more): static
+forget(mixed $keys, string|int|Path ...$more): static
 ```
 
 ```php
@@ -151,7 +159,7 @@ $c->forget(['a', 'b']);
 ### pull()
 
 ```php
-pull(string|int $path, mixed $default = null): mixed
+pull(string|int|Path $path, mixed $default = null): mixed
 ```
 
 Returns the value and removes it.

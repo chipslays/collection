@@ -6,6 +6,7 @@ Three tools for turning data you received into data you want. All return a **new
 
 - [rename](#rename) - rename or move keys
 - [remap](#remap) - build a new structure for every item
+- [remapStrict](#remapstrict) - require source paths when building a new structure
 - [cast](#cast) - convert values to the right types
 
 ---
@@ -57,11 +58,28 @@ $users = collection($apiResponse['data'])->remap([
 ]);
 ```
 
-- A **source** is a path, a list of literal segments (`['meta', 'a.b']`), or a callback `fn($item, $key)`. A missing source gives `null`.
+- A **source** is a string path, a `Path` object, a list of literal segments (`['meta', 'a.b']`), or a callback `fn($item, $key)`. A missing source gives `null`.
 - A **target** is taken literally: the delimiter creates nesting, the wildcard has no special meaning.
 - Item keys are preserved; fields come out in the order of the map.
 
 To keep the item and only rename some keys, use [`rename()`](#rename); to keep some fields as they are, use [`select()`](transforming.md#select).
+
+---
+
+## remapStrict()
+
+```php
+remapStrict(array $map): static
+```
+
+Uses the same mapping as `remap()` and throws `Collection\Exceptions\ItemNotFoundException` on the first missing source. The error includes the source path, the original item key and the target. An explicit `null` value is valid, including a callback result. Wildcard sources require at least one match and keep the usual wildcard result shape.
+
+```php
+$rows = Collection::make(['u7' => ['profile' => ['name' => 'Alice']]]);
+
+$rows->remapStrict(['phone' => 'profile.phone']);
+// Missing remap source [profile.phone] for item [u7] (target [phone]).
+```
 
 ---
 

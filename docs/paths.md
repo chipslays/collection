@@ -6,8 +6,10 @@
 - [Wildcards](#wildcards)
 - [Named wildcards `*[field]`](#named-wildcards-field)
 - [Recursive descent `**`](#recursive-descent-)
+- [Matching concrete paths](#matching-concrete-paths)
 - [Objects, ArrayAccess and nested collections](#objects-arrayaccess-and-nested-collections)
 - [Keys containing dots](#keys-containing-dots)
+- [Literal Path objects](#literal-path-objects)
 - [Argument forms](#argument-forms)
 - [Missing and null values](#missing-and-null-values)
 - [Changes in place and copies](#changes-in-place-and-copies)
@@ -110,6 +112,20 @@ Recursive descent stops at object cycles and still follows separate paths to a s
 
 ---
 
+## Matching concrete paths
+
+`matchPaths()` returns a collection of `['path' => Path, 'value' => mixed]` pairs in traversal order. Each concrete path appears once, including matches whose value is `null`. Missing paths yield an empty collection. Named wildcards keep the original segments in each `Path`.
+
+```php
+$payload->matchPaths('**.email')
+    ->filter(fn ($match) => $match['value'] === null)
+    ->each(fn ($match) => $payload->forget($match['path']));
+```
+
+Pass a returned path directly to `get()` or `set()` on array keys and accessible object properties. Wildcards can also enumerate entries of read-only iterators. Access to those entries depends on the iterator's key access methods.
+
+---
+
 ## Objects, ArrayAccess and nested collections
 
 Paths go through public object properties, `ArrayAccess` objects (`ArrayObject`, Eloquent models…) and nested collections:
@@ -156,17 +172,40 @@ A path starting with `\@/` uses literal, slash-separated segments. Encode specia
 
 ---
 
+## Literal Path objects
+
+`Collection\Path::of()` accepts individual string or integer keys. Each argument is one segment. Dots, wildcards, brackets and backslashes inside a segment are ordinary characters.
+
+```php
+use Collection\Path;
+
+$path = Path::of('hosts', 'example.com', 'ip');
+$c->get($path);
+$c->set($path, '1.1.1.1');
+$rows->pluck($path);
+$rows->sortBy($path);
+$rows->groupBy($path);
+```
+
+String paths keep their existing syntax and behavior. Use strings for wildcard queries such as `users.*.email`. Use a `Path` when you have literal keys or want to pass a single field to `sortBy()` or `groupBy()`.
+
+`$path->segments()` returns the keys as a list. `Path::of()` with no arguments addresses the root. Writing to the collection root through that path requires an array, and forgetting the root clears the collection.
+
+---
+
 ## Argument forms
 
-| Method family | String argument | Array argument |
-|---|---|---|
-| `get`, `set`, `put`, `pull`, `getOrPut` | One path, with exact top-level key precedence | — |
-| `has`, `hasAny`, `forget`, `only`, `except`, `select` | One path | Several paths |
-| `pluck`, `sum`, `value`, `find`, `mapPath` | One path inside an item | The literal segments of one path |
-| `sortBy`, `sortByDesc` | One sort path | Several sort criteria |
-| `groupBy` | One group path | Several grouping levels |
+| Method family | String argument | Array argument | `Path` argument |
+|---|---|---|---|
+| `get`, `set`, `put`, `pull`, `getOrPut`, `collect`, `keys`, `count` | One path, with exact top-level key precedence | — | One literal path |
+| `matchPaths` | One path or wildcard query | The literal segments of one path | One literal path |
+| `has`, `hasAny`, `forget`, `only`, `except` | One path | Several paths | One literal path |
+| `select` | One path inside an item | Several paths | Pass in the array of paths |
+| `pluck`, `sum`, `value`, `find`, `mapPath` | One path inside an item | The literal segments of one path | One literal path |
+| `sortBy`, `sortByDesc` | One sort path | Several sort criteria | One literal sort path |
+| `groupBy` | One group path | Several grouping levels | One literal group path |
 
-`select()`, `pluck()` and the other item methods apply paths to each item. For example, `pluck(['hosts', 'example.com'])` and `pluck('hosts.example\.com')` both read a literal `example.com` key inside `hosts`. Use the escaped string form for one path in `sortBy()` or `groupBy()`.
+`select()`, `pluck()` and the other item methods apply paths to each item. For example, `pluck(Path::of('hosts', 'example.com'))`, `pluck(['hosts', 'example.com'])` and `pluck('hosts.example\.com')` all read the literal `example.com` key inside `hosts`.
 
 ## Missing and null values
 
@@ -179,7 +218,7 @@ A path starting with `\@/` uses literal, slash-separated segments. Encode specia
 ## Changes in place and copies
 
 - `set()`, `put()`, `forget()`, `remove()`, `pull()`, `getOrPut()` and bracket writes change the current collection. Setting a path with `overwrite: false` preserves existing values, including `null`. `getOrPut()` returns an existing `null` without evaluating the fallback.
-- `only()`, `except()`, `select()`, `mapPath()`, `rename()`, `remap()` and `cast()` return a new collection. When a copy operation writes through an object, it clones objects along that write path. Objects carried into the result directly can still be shared.
+- `only()`, `except()`, `select()`, `mapPath()`, `rename()`, `remap()`, `remapStrict()` and `cast()` return a new collection. When a copy operation writes through an object, it clones objects along that write path. Objects carried into the result directly can still be shared.
 
 ---
 
@@ -215,9 +254,10 @@ unset($c['user.name']);     // forget('user.name')
 
 Anywhere a method takes a key, field or "by" argument:
 
-- reading/writing: `get`, `set`, `put`, `has`, `hasAny`, `forget`, `pull`, `getOrPut`, `count`, `keys`, `collect`, `only`, `except`
+- reading/writing: `get`, `matchPaths`, `set`, `put`, `has`, `hasAny`, `forget`, `pull`, `getOrPut`, `count`, `keys`, `collect`, `only`, `except`
 - per item: `where*`, `filter`, `reject`, `contains`, `every`, `firstWhere`, `sole`, `partition`, `pluck`, `select`, `value`, `find`, `mapPath`, `evolve`, `chunkBy`
-- reshaping: [`rename`, `remap`, `cast`](reshaping.md)
+- reshaping: [`rename`, `remap`, `remapStrict`, `cast`](reshaping.md)
+- combining: [`joinBy`](combining.md#joinby)
 - grouping/sorting: `groupBy`, `keyBy`, `countBy`, `sortBy`, `unique`, `duplicates`
 - aggregates: `sum`, `avg`, `min`, `max`, `minBy`, `maxBy`, `median`, `mode`, `standardDeviation`, `percentage`
 - higher-order messages: `$users->sum->{'stats.score'}`

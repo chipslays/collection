@@ -4,7 +4,7 @@
 
 Every method accepts arrays, collections and any iterable, and returns a new collection.
 
-[merge](#merge) · [mergeRecursive](#mergerecursive) · [replace / replaceRecursive](#replace--replacerecursive) · [concat](#concat) · [union](#union) · [combine](#combine) · [diff…](#diff) · [intersect…](#intersect) · [symmetricDiff](#symmetricdiff) · [zip / unzip](#zip--unzip) · [crossJoin](#crossjoin) · [multiply](#multiply)
+[merge](#merge) · [mergeRecursive](#mergerecursive) · [replace / replaceRecursive](#replace--replacerecursive) · [concat](#concat) · [union](#union) · [combine](#combine) · [diff…](#diff) · [intersect…](#intersect) · [symmetricDiff](#symmetricdiff) · [zip / unzip](#zip--unzip) · [joinBy](#joinby) · [crossJoin](#crossjoin) · [multiply](#multiply)
 
 ---
 
@@ -89,6 +89,24 @@ Collection::make([1, 2])->zip(['a', 'b'])->toArray();  // [[1, 'a'], [2, 'b']]
 ```
 
 `zip()` returns a collection of collections; shorter lists are padded with `null`.
+
+### joinBy()
+
+```php
+joinBy(iterable $items, mixed $leftKey, mixed $rightKey = null): static
+```
+
+Inner join returning a list of `['left' => $leftItem, 'right' => $rightItem]` pairs. Each selector can be a string path, a [literal `Path`](paths.md#literal-path-objects), a list of literal segments, or a callback `fn($item, $key)`. Omit `$rightKey` to use the same selector on both sides.
+
+```php
+$users = Collection::make([['id' => 7, 'name' => 'Alice']]);
+$orders = [['user' => ['id' => 7], 'total' => 25]];
+
+$users->joinBy($orders, 'id', 'user.id')->all();
+// [['left' => ['id' => 7, 'name' => 'Alice'], 'right' => $orders[0]]]
+```
+
+Integer and string keys compare strictly, so `7` and `'7'` are distinct. Rows with missing or `null` keys are skipped. Other key types throw `InvalidArgumentException`. Duplicate keys produce every matching pair in left input order, then in right input order for each left row.
 
 ### crossJoin()
 

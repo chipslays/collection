@@ -46,9 +46,9 @@ Collection also adds a `Randomizer` to `random()` and `shuffle()`, key-preservat
 ## Extra methods
 
 - recursive descent `**.email` in methods that take a path
-- reshaping: `rename`, `renameStrict`, `remap`, `cast`, `castUsing`
-- paths: `set` with `overwrite: false`, `hasAll`, `hasKey`, `remove`, `collect('path')`, `count('path')`, `keys('path')`, `mapPath`, `evolve`, `find`
+- reshaping: `rename`, `renameStrict`, `remap`, `remapStrict`, `cast`, `castUsing`
+- paths: literal `Path` objects, `matchPaths`, `set` with `overwrite: false`, `hasAll`, `hasKey`, `remove`, `collect('path')`, `count('path')`, `keys('path')`, `mapPath`, `evolve`, `find`
 - items: `filterMap`, `mapKeys`, `firstKey`, `lastKey`, `insert`, `copy`, `clear`, `isList`, `isAssoc`
 - filters: `whereContains`, `whereStartsWith`, `whereEndsWith`, `whereMatches`
 - aggregates: `product`, `minBy`, `maxBy`, `standardDeviation`
-- structure: `toTree`, `transpose`, `unzip`, `scan`, `symmetricDiff`, `paginate`, `ksort`
+- structure: `toTree`, `transpose`, `unzip`, `scan`, `joinBy`, `symmetricDiff`, `paginate`, `ksort`

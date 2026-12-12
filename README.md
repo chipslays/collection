@@ -46,15 +46,15 @@ $c = collection($array); // global helper
 | Section | Description |
 |---|---|
 | [Getting Started](docs/getting-started.md) | creating collections, conventions, exceptions, subclassing |
-| [Paths: Dot-Notation & Wildcards](docs/paths.md) | `user.name`, `users.*.email`, `users.*[id]`, `**.email`, objects, escaping dots |
+| [Paths: Dot-Notation & Wildcards](docs/paths.md) | `user.name`, `users.*.email`, `**.email`, literal `Path` objects |
 | [Reading, Writing & Converting](docs/reading-writing.md) | `get`, `set`, `has`, `forget`, `push`, `toJson`… |
 | [Filtering & Finding](docs/filtering.md) | `where`, `filter`, `first`, `sole`, `contains`, `unique`… |
 | [Transforming](docs/transforming.md) | `map`, `pluck`, `mapPath`, `flatten`, `toTree`, `reduce`… |
-| [Reshaping: rename, remap & cast](docs/reshaping.md) | rename/move keys, build new structures, convert types |
+| [Reshaping: rename, remap & cast](docs/reshaping.md) | move keys, build new structures with `remap` and `remapStrict`, convert types |
 | [Sorting & Grouping](docs/sorting-grouping.md) | `sortBy`, `groupBy`, `keyBy`, `countBy`, `partition` |
 | [Aggregates](docs/aggregates.md) | `sum`, `avg`, `median`, `mode`, `percentage`… |
 | [Slicing, Chunking & Randomness](docs/slicing.md) | `slice`, `chunk`, `paginate`, `sliding`, `random`… |
-| [Combining Collections](docs/combining.md) | `merge`, `diff`, `intersect`, `zip`, `crossJoin`… |
+| [Combining Collections](docs/combining.md) | `merge`, `diff`, `intersect`, `zip`, `joinBy`, `crossJoin`… |
 | [Pipelines, Macros & Debugging](docs/pipelines.md) | `pipe`, `when`, higher-order messages, macros, `dump` |
 | [Coming from Laravel](docs/laravel.md) | what is the same and what is different |
 
