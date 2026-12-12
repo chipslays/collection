@@ -2,7 +2,7 @@
 
 [👈 Documentation](README.md)
 
-Filtering methods return a new collection and **preserve keys** — call `values()` to re-index. Conditions use [where-style arguments](getting-started.md#conditions-where-style-arguments); a missing path reads as `null`.
+Filtering methods return a new collection and **preserve keys** - call `values()` to re-index. Conditions use [where-style arguments](getting-started.md#conditions-where-style-arguments); a missing path reads as `null`.
 
 - Filtering: [filter](#filter) · [reject](#reject) · [where](#where) · [whereStrict](#wherestrict) · [whereIn / whereNotIn](#wherein--wherenotin) · [whereNull / whereNotNull](#wherenull--wherenotnull) · [whereBetween / whereNotBetween](#wherebetween--wherenotbetween) · [whereContains / whereStartsWith / whereEndsWith](#wherecontains--wherestartswith--whereendswith) · [whereMatches](#wherematches) · [whereInstanceOf](#whereinstanceof) · [unique](#unique) · [duplicates](#duplicates)
 - Taking runs: [takeUntil / takeWhile / skipUntil / skipWhile](#takeuntil--takewhile--skipuntil--skipwhile)
@@ -55,7 +55,7 @@ $users->where(fn($u) => $u['score'] > 50);
 
 ### whereStrict()
 
-`whereStrict('status', 1)` — same as `where('status', '===', 1)`.
+`whereStrict('status', 1)` - same as `where('status', '===', 1)`.
 
 ### whereIn / whereNotIn
 
@@ -182,7 +182,7 @@ $users->last(fn($u) => $u['active']);
 
 ### firstWhere()
 
-`firstWhere('role', 'admin')`, `firstWhere('age', '>=', 18)` — first item matching where-style arguments, or `null`.
+`firstWhere('role', 'admin')`, `firstWhere('age', '>=', 18)` - first item matching where-style arguments, or `null`.
 
 ### firstOrFail()
 
@@ -275,7 +275,7 @@ $users->contains('age', '>', 65);
 
 ### doesntContain
 
-`doesntContain(...)` and `doesntContainStrict(...)` — the inverses.
+`doesntContain(...)` and `doesntContainStrict(...)` - the inverses.
 
 ### every()
 

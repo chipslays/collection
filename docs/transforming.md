@@ -2,12 +2,12 @@
 
 [👈 Documentation](README.md)
 
-All methods return a new collection. Callbacks receive `($value, $key)`; keys are preserved unless stated otherwise.
+Mapping and reshaping methods return a new collection. Callbacks generally receive `($value, $key)`. Keys are preserved unless stated otherwise.
 
 - Mapping: [map](#map) · [mapWithKeys](#mapwithkeys) · [mapToDictionary / mapToGroups](#maptodictionary--maptogroups) · [mapKeys](#mapkeys) · [mapSpread](#mapspread) · [mapInto](#mapinto) · [flatMap](#flatmap) · [filterMap](#filtermap)
 - Paths inside items: [mapPath](#mappath) · [evolve](#evolve) · [pluck](#pluck) · [select](#select) · [only / except](#only--except)
 - Reshaping: [flatten](#flatten) · [collapse / collapseWithKeys](#collapse--collapsewithkeys) · [dot / undot](#dot--undot) · [flip](#flip) · [reverse](#reverse) · [transpose](#transpose) · [toTree](#totree)
-- Folding: [reduce](#reduce) · [reduceSpread](#reducespread) · [scan](#scan)
+- Folding: [reduce](#reduce) · [reduceWithKeys](#reducewithkeys) · [reduceInto](#reduceinto) · [reduceSpread](#reducespread) · [scan](#scan)
 - Strings: [join](#join) · [implode](#implode)
 
 ---
@@ -32,7 +32,7 @@ $users->mapWithKeys(fn($u) => [$u['email'] => $u['name']]);
 
 ### mapToDictionary / mapToGroups
 
-Group values by the key each callback returns — plain arrays or collections:
+Group values by the key each callback returns - plain arrays or collections:
 
 ```php
 $users->mapToDictionary(fn($u) => [$u['dept'] => $u['name']]);  // ['eng' => ['Alice', 'Carol'], ...]
@@ -168,6 +168,8 @@ Collection::make(['user.name' => 'Alice'])->undot();
 // ['user' => ['name' => 'Alice']]
 ```
 
+Literal delimiters in keys are escaped. When an ordinary path is ambiguous, `dot()` uses the [explicit literal path format](paths.md#keys-containing-dots). `undot()` accepts both formats.
+
 ### flip
 
 Swap keys and values.
@@ -194,7 +196,7 @@ toTree(
 ): static
 ```
 
-Builds a nested tree from a flat list. Ids are compared loosely (`'1'` matches `1`), cycles are cut, and items whose parent does not exist are dropped unless `$orphansAsRoots` is `true`.
+Builds a nested tree from a flat list. An item is a root if its parent is missing, is `null`, or matches `$rootId`. Parent IDs first match an exact key. If there is no exact key, an integer or integer string matches a single numerically equivalent ID. For example, `'01'` matches `1` if `'01'` has no exact match and `1` is the only numeric candidate. Cycles are cut. Items with missing or ambiguous parents are dropped unless `$orphansAsRoots` is `true`.
 
 ```php
 $categories->toTree();
@@ -209,6 +211,20 @@ $menu->toTree('id', 'parent', 'items', rootId: 0);
 
 ```php
 $total = $cart->reduce(fn($carry, $item, $key) => $carry + $item['price'], 0);
+```
+
+### reduceWithKeys()
+
+An alias for `reduce()`. Both pass the item key as the third callback argument.
+
+### reduceInto()
+
+The callback receives `($initial, $item, $key)` and changes the accumulator. The method ignores callback return values and returns the accumulator.
+
+```php
+$totals = $cart->reduceInto(new ArrayObject, function ($totals, $item, $key) {
+    $totals[$key] = $item['price'] * $item['quantity'];
+});
 ```
 
 ### reduceSpread()

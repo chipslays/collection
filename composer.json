@@ -1,6 +1,6 @@
 {
     "name": "collection/collection",
-    "description": "Laravel-compatible PHP collection with dot-notation and wildcard paths in every method. Zero dependencies.",
+    "description": "Laravel-style PHP collection with dot-notation and wildcard paths. Zero package dependencies.",
     "type": "library",
     "license": "MIT",
     "keywords": ["collection", "collections", "laravel", "laravel-collection", "illuminate", "dot-notation", "wildcard", "array", "arr", "data-get", "data-set", "fluent", "zero-dependencies", "php8", "helpers", "utils", "utility", "data", "list", "collect", "iterable", "json", "sort", "filter", "map", "pluck", "group-by"],

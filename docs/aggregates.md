@@ -4,9 +4,9 @@
 
 Every aggregate takes what to aggregate as:
 
-- `null` — the items themselves
-- `'path'` — the value at a [path](paths.md) in each item
-- a callable — `fn($item, $key)`
+- `null` - the items themselves
+- `'path'` - the value at a [path](paths.md) in each item
+- a callable - `fn($item, $key)`
 
 `avg`, `min`, `max`, `median`, `mode` and `standardDeviation` **ignore `null` values** (and therefore items where the path is missing).
 
@@ -70,7 +70,7 @@ $scores->median('score');
 mode(mixed $key = null): ?array
 ```
 
-The most frequent value(s), sorted ascending; `null` for an empty collection. Works with any values, not only scalars.
+Returns the most frequent values, or `null` when there are no non-null values. Scalar ties are sorted in ascending order, followed by other ties in their original order. Objects that cannot be serialized, such as closures, are counted by instance. Arrays containing them are counted by their structure and contained values.
 
 ```php
 Collection::make([1, 2, 2, 3, 3])->mode();  // [2, 3]

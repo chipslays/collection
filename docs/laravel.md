@@ -2,36 +2,51 @@
 
 [👈 Documentation](README.md)
 
-Collection implements every method of `Illuminate\Support\Collection` with the same signatures and semantics: keys are preserved, `where()` compares loosely, `has()` checks that a key exists, higher-order messages (`$users->sum->price`) work, `sole()`/`firstOrFail()` throw `ItemNotFoundException`/`MultipleItemsFoundException`.
+This guide compares `Collection\Collection` with the methods listed in the [Laravel 13 Collections guide](https://laravel.com/docs/13.x/collections#available-methods).
 
-It works without Laravel and accepts Laravel collections as input:
+You can convert between the two collection types in a Laravel application.
 
 ```php
 $c = Collection::make($laravelCollection);
-$c = Collection::make($eloquentModel);   // anything with toArray()
+$c = Collection::make($eloquentModel);
+$laravelCollection = new \Illuminate\Support\Collection($c->all());
 ```
 
-## What is different
+## Method availability
 
-| | Laravel | Collection |
+The package provides every method in that list except `lazy()`. It materializes its input when the collection is created.
+
+## Named arguments and signatures
+
+| Method | Laravel | Collection |
 |---|---|---|
-| `get`, `set`/`put`, `has`, `hasAny`, `forget`, `pull`, `getOrPut`, `only`, `except` | top-level keys only | [dot-notation paths](paths.md) with wildcards; an exact top-level key still wins |
-| `$c['a.b']` | the key `'a.b'` | the path `a.b` |
-| `make('[1,2]')` | `['[1,2]']` | decodes a JSON array/object string |
-| `filter()`, `reject()` | callable only | also where-style arguments; `('path', $value)` compares **strictly** |
-| `when()` / `unless()` result | whatever the callback returns | a returned collection continues the chain, anything else keeps `$this` |
-| `mode()` | scalar values only | any values |
-| `random()`, `shuffle()` | global RNG | optional `Random\Randomizer` |
-| `sort*`, `unique`, `median`, `slice`, `reverse`, `chunk`, `toJson`, `fromJson`, `percentage` | | extra parameters for the wrapped PHP functions (flags, depth, preserveKeys, rounding mode…) |
-| built-in functions as callbacks | receive `($value, $key)` | receive only the value: `map('trim')` is safe |
-| `lazy()` | `LazyCollection` | not available yet |
+| `get()`, `pull()`, `value()` | `key:` | `path:` |
+| `toJson()`, `toPrettyJson()` | `options:` | `flags:`, plus optional `depth:` |
+| `ensure()` | `type:` | `types:` |
+| `dot()` | Optional `depth:` limits recursion | Optional `prefix:` prepends a path. Flattening traverses all levels. |
+| `doesntContainStrict()` | Second parameter is named `operator:` | Second parameter is named `value:`. Use two positional arguments for the path and value form. |
+
+`make()` and `fromJson()` accept `wildcard:` and `delimiter:` in this package. Laravel 13.x forwards its extra constructor arguments through a variadic parameter.
+
+## Behaviour differences
+
+| Operation | Laravel | Collection |
+|---|---|---|
+| Direct key access and writes such as `get()`, `has()`, `put()`, `forget()`, and bracket access | Use literal keys | Prefer exact top-level keys, then interpret [paths and wildcards](paths.md). Explicit literal paths can address a nested key even when a top-level key has the same spelling. |
+| `get(null)` | Reads the empty-string key | Returns all items |
+| `make('[1,2]')` | Keeps the string as one item | Decodes the JSON array. JSON object strings are also decoded. |
+| `filter()`, `reject()` | `filter()` accepts a predicate. `reject()` accepts a predicate or a value to compare. | Both accept where-style conditions. For example, `reject('active')` removes items with a truthy `active` path and `filter('role', 'admin')` compares the path value strictly. |
+| `when()`, `unless()` | May return the callback result. Calls without callbacks support higher-order conditionals. | Return a collection. A callback returning a compatible collection changes the rest of the chain. Other callback results keep the current collection. |
+| JSON encoding errors | Follow the flags passed to PHP's `json_encode()` | Enable `JSON_THROW_ON_ERROR` by default |
+| Built-in functions as callbacks to methods such as `map()` | Receive the item and its key | Non-variadic built-ins receive only the arguments they require, with a minimum of one. For example, `map('trim')` passes just the value. |
+| `sole()`, `firstOrFail()` | Use exceptions in the `Illuminate\Support` namespace | Use exceptions in the `Collection\Exceptions` namespace |
+
+Collection also adds a `Randomizer` to `random()` and `shuffle()`, key-preservation options to `slice()` and `reverse()`, sort flags to `unique()` and `median()`, and a rounding mode to `percentage()`. `mode()` supports arrays and objects, including closures. Laravel 13.x also accepts `SortDirection` in sorting APIs where this package uses booleans or direction strings.
 
 ## Extra methods
 
-Not in Laravel:
-
-- path queries: filters `users[?age>=18]`, recursive descent `**.email` — in every method that takes a path
-- reshaping: `rename`, `remap`, `cast`, `castUsing`
+- recursive descent `**.email` in methods that take a path
+- reshaping: `rename`, `renameStrict`, `remap`, `cast`, `castUsing`
 - paths: `set` with `overwrite: false`, `hasAll`, `hasKey`, `remove`, `collect('path')`, `count('path')`, `keys('path')`, `mapPath`, `evolve`, `find`
 - items: `filterMap`, `mapKeys`, `firstKey`, `lastKey`, `insert`, `copy`, `clear`, `isList`, `isAssoc`
 - filters: `whereContains`, `whereStartsWith`, `whereEndsWith`, `whereMatches`

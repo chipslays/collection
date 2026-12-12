@@ -5,7 +5,6 @@
 - [Basics](#basics)
 - [Wildcards](#wildcards)
 - [Named wildcards `*[field]`](#named-wildcards-field)
-- [Filters `[?condition]`](#filters-condition)
 - [Recursive descent `**`](#recursive-descent-)
 - [Objects, ArrayAccess and nested collections](#objects-arrayaccess-and-nested-collections)
 - [Keys containing dots](#keys-containing-dots)
@@ -77,41 +76,9 @@ If the field is missing from a child, that child keeps its original key. For `se
 
 ---
 
-## Filters `[?condition]`
-
-`key[?condition]` selects only the children of `key` that pass the condition. It works like `key.*`, so keys are preserved:
-
-```php
-$c->get('users[?age>=18].name');               // [0 => 'Alice', 2 => 'Carol']
-$c->get('users[?active].email');               // truthy
-$c->get('users[?!banned].email');              // falsy or missing
-$c->get('users[?role="admin" || age<18].name');
-$c->get('users[?profile.verified && plan!=free].id');
-$c->get('[?price>100]');                       // filter the top level itself
-```
-
-- **Conditions:** `path` (truthy), `!path` (falsy), `path <op> value` with `=` `==` `===` `!=` `<>` `!==` `<` `>` `<=` `>=`. `=`/`==` compare loosely, like `where()`. The path inside a condition may itself be nested.
-- **Values:** numbers, `true`, `false`, `null`, `'single'`/`"double"` quoted strings, or bare words (`role=admin`).
-- **Combining:** `&&` and `||` (`&&` binds tighter); several brackets are ANDed: `users[?active][?age>18]`.
-- **Named wildcard + filter:** `users.*[id][?active].name` → `[7 => 'Alice', ...]`.
-
-Filters work everywhere paths do — including writes:
-
-```php
-$c->set('users[?age<18].minor', true);       // only for minors
-$c->forget('users[?banned]');                // remove banned users
-$c->mapPath('items[?qty>0].price', fn($p) => $p * 0.9);
-$orders->pluck('items[?qty>0].sku');         // per order
-$orders->where('items[?status=failed]');     // orders with at least one failed item
-```
-
-A literal `[` in a key is fine (`a.b[1]`); escape it as `\[` if the key itself starts with `[?`.
-
----
-
 ## Recursive descent `**`
 
-`**` matches the current node and every node below it, at any depth. The result is a flat array keyed by the full (escaped) path of each match, so you always know where a value came from — and can read it back with `get()`:
+`**` matches the current node and every node below it, at any depth. It returns an array keyed by the full paths of its matches. Each key can be passed back to `get()`. The root match uses `\@`.
 
 ```php
 $response->get('**.email');
@@ -121,7 +88,6 @@ $response->get('**.email');
 //     'owner.email'           => 'owner@x',
 // ]
 
-$response->get('**[?type=error].message');  // every error message, wherever it is
 $response->has('**.password');              // is there a password anywhere?
 ```
 
@@ -135,7 +101,9 @@ $payload->rename('**.e_mail', '**.email');
 $payload->only('**.id');                     // keep only ids, structure preserved
 ```
 
-Object cycles are detected and visited once. With a custom wildcard the token is doubled: `##` for `#`.
+When `set()` matches both a parent and a descendant, it replaces the parent as a whole. Replacing the collection root with `set('**', $items)` requires an array.
+
+Recursive descent stops at object cycles and still follows separate paths to a shared object. With a custom wildcard, use the doubled token (`##` for `#`).
 
 ---
 
@@ -159,6 +127,8 @@ Wildcards iterate arrays, collections, `Traversable` objects and public object p
 
 `set()` and `forget()` write into objects in place. Methods that return a **new** collection (`mapPath`, `except`, `toTree`) clone objects on the path instead of mutating the originals.
 
+A `readonly` property can hold a mutable object. `set()` and `forget()` can change that object's children in place. Operations that would have to replace the property value, including copying and changing the object through that property, throw an `Error`.
+
 ---
 
 ## Keys containing dots
@@ -177,9 +147,11 @@ $c->set('hosts.example\.com.ip', '1.1.1.1');
 $c->get('patterns.\*');             // the literal key '*'
 ```
 
-Only `\.`, `\*`, `\[` and `\\` are escapes; any other backslash is kept, so class names like `App\Models\User` work as keys.
+Within an ordinary path, `\.`, `\*`, `\[` and `\\` are escapes. Other backslashes are kept, so class names like `App\Models\User` work as keys. Brackets in a plain key such as `field[1]` are literal.
 
-Pluck-style methods (`pluck`, `sortBy`, `groupBy`, `sum`…) also accept an array of literal segments: `pluck(['hosts', 'example.com'])`.
+A path starting with `\@/` uses literal, slash-separated segments. Encode special characters within each segment as with PHP's `rawurlencode()`. For example, `\@/a/b` reads the nested key even if a top-level key named `a.b` also exists, and `\@/a%2Fb` reads a single key named `a/b`. Recursive descent and `dot()` use this form when an ordinary path would be ambiguous.
+
+Methods such as `pluck()` and `sum()` accept an array of literal segments, for example `pluck(['hosts', 'example.com'])`. An array passed to `sortBy()` supplies several sort criteria. An array passed to `groupBy()` supplies grouping levels. For a single literal path in those methods, use an escaped string path.
 
 ---
 
@@ -216,7 +188,7 @@ unset($c['user.name']);     // forget('user.name')
 Anywhere a method takes a key, field or "by" argument:
 
 - reading/writing: `get`, `set`, `put`, `has`, `hasAny`, `forget`, `pull`, `getOrPut`, `count`, `keys`, `collect`, `only`, `except`
-- per item: `where*`, `filter`, `reject`, `contains`, `every`, `firstWhere`, `sole`, `partition`, `pluck`, `select`, `value`, `find`, `mapPath`, `evolve`
+- per item: `where*`, `filter`, `reject`, `contains`, `every`, `firstWhere`, `sole`, `partition`, `pluck`, `select`, `value`, `find`, `mapPath`, `evolve`, `chunkBy`
 - reshaping: [`rename`, `remap`, `cast`](reshaping.md)
 - grouping/sorting: `groupBy`, `keyBy`, `countBy`, `sortBy`, `unique`, `duplicates`
 - aggregates: `sum`, `avg`, `min`, `max`, `minBy`, `maxBy`, `median`, `mode`, `standardDeviation`, `percentage`
@@ -226,4 +198,4 @@ Anywhere a method takes a key, field or "by" argument:
 
 ## Performance
 
-Plain paths over arrays (`user.age`, `users.*.name`) take a fast route that reads values with native array access in a single loop. On 100 000 items `where('user.age', '>=', 18)`, `pluck('user.name')`, `groupBy()` and `sum()` run within about 1.5–2.5× of a hand-written `foreach`, and `sortBy('user.age')` is several times faster than a hand-written `uasort()`. Objects, filters and `**` use the full engine — same results, a little slower.
+Plain paths over arrays (`user.age`, `users.*.name`) take a fast route that reads values with native array access in a single loop. On 100 000 items `where('user.age', '>=', 18)`, `pluck('user.name')`, `groupBy()` and `sum()` run within about 1.5–2.5× of a hand-written `foreach`, and `sortBy('user.age')` is several times faster than a hand-written `uasort()`. Objects and `**` use the full engine.

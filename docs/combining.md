@@ -22,7 +22,7 @@ $defaults->merge($options);
 
 ### replace / replaceRecursive
 
-`array_replace()` / `array_replace_recursive()` — integer keys are significant.
+`array_replace()` / `array_replace_recursive()` - integer keys are significant.
 
 ```php
 $config->replaceRecursive(['db' => ['host' => 'replica']]);

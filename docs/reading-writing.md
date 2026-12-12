@@ -82,7 +82,7 @@ count($c);          // Countable
 has(string|int|array $key, string|int ...$more): bool
 ```
 
-`true` when **all** paths exist. A key holding `null` exists — use `isset($c['path'])` to require a non-null value.
+`true` when **all** paths exist. A key holding `null` exists - use `isset($c['path'])` to require a non-null value.
 
 ```php
 $c->has('user.email');
@@ -130,7 +130,7 @@ $c->set('settings.theme', 'light', overwrite: false);
 getOrPut(string|int $path, mixed $value): mixed
 ```
 
-Returns the value if the path exists; otherwise stores `$value` (a `Closure` is called) and returns it.
+Returns the value if the path exists. For a missing path, it locates the destinations, evaluates `$value` if it is a `Closure`, stores the value and returns it. A wildcard can fill several destinations with the same value. If there is no writable destination, it throws `ItemNotFoundException` before calling the closure.
 
 ```php
 $token = $c->getOrPut('cache.token', fn() => bin2hex(random_bytes(16)));
@@ -249,4 +249,12 @@ Returns a plain `Collection` from any subclass.
 
 ```php
 foreach ($c as $key => $value) { ... }
+```
+
+`getIterator()` exposes the underlying iterator for traversal. `getCachingIterator()` wraps it in an SPL `CachingIterator` and accepts that class's flags.
+
+```php
+$iterator = $c->getCachingIterator(CachingIterator::FULL_CACHE);
+foreach ($iterator as $key => $value) { ... }
+$cache = $iterator->getCache();
 ```

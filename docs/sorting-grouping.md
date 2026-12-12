@@ -46,7 +46,7 @@ $files->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE);
 $users->sortBy(fn($u) => strlen($u['name']));
 ```
 
-Several criteria — each entry is a path (ascending), `[path, 'asc'|'desc']`, `path => 'asc'|'desc'`, or a comparator `fn($a, $b)`:
+Several criteria - each entry is a path (ascending), `[path, 'asc'|'desc']`, `path => 'asc'|'desc'`, or a comparator `fn($a, $b)`:
 
 ```php
 $products->sortBy(['category', 'price' => 'desc']);
@@ -92,8 +92,8 @@ $users->groupBy(fn($u) => $u['age'] >= 18 ? 'adult' : 'minor');
 $users->groupBy('role', preserveKeys: true);
 ```
 
-- **Several levels** — pass an array: `groupBy(['country', 'city'])`.
-- **Many groups per item** — when the group value is an array, the item joins every group: `$posts->groupBy('tags')`.
+- **Several levels** - pass an array: `groupBy(['country', 'city'])`.
+- **Many groups per item** - when the group value is an array, the item joins every group: `$posts->groupBy('tags')`.
 - **Keys** are normalised: `null` 👉 `''`, `true`/`false` 👉 `1`/`0`, enums 👉 their value, `Stringable` 👉 string.
 
 ### keyBy / mapBy

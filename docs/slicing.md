@@ -4,7 +4,7 @@
 
 Keys are preserved unless stated otherwise.
 
-[slice](#slice) · [take / skip](#take--skip) · [forPage](#forpage) · [paginate](#paginate) · [chunk](#chunk) · [chunkWhile](#chunkwhile) · [sliding](#sliding) · [split / splitIn](#split--splitin) · [nth](#nth) · [pad](#pad) · [shuffle](#shuffle) · [random](#random)
+[slice](#slice) · [take / skip](#take--skip) · [forPage](#forpage) · [paginate](#paginate) · [chunk](#chunk) · [chunkWhile](#chunkwhile) · [chunkBy](#chunkby) · [sliding](#sliding) · [split / splitIn](#split--splitin) · [nth](#nth) · [pad](#pad) · [shuffle](#shuffle) · [random](#random)
 
 ---
 
@@ -64,6 +64,16 @@ A new chunk starts when `$callback($value, $key, $currentChunk)` returns `false`
 Collection::make([1, 2, 3, 7, 8, 11])
     ->chunkWhile(fn($v, $k, $chunk) => $v === $chunk->last() + 1);
 // [[1, 2, 3], [7, 8], [11]]
+```
+
+### chunkBy()
+
+Group consecutive items by a path or a callback `fn($item, $key)`. A new chunk starts when the retrieved value changes under PHP's loose comparison. Each chunk preserves the original item keys.
+
+```php
+$events->chunkBy('meta.status');
+Collection::make([1, 1, 2, 1])->chunkBy(fn($value) => $value)->toArray();
+// [[0 => 1, 1 => 1], [2 => 2], [3 => 1]]
 ```
 
 ### sliding()

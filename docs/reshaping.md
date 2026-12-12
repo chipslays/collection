@@ -2,11 +2,11 @@
 
 [👈 Documentation](README.md)
 
-Three tools for turning data you received into data you want. All of them return a **new** collection, understand [paths](paths.md) (wildcards, filters, `**`) and clone objects instead of mutating them.
+Three tools for turning data you received into data you want. All return a **new** collection, support wildcards and recursive descent in [paths](paths.md), and clone objects along write paths.
 
-- [rename](#rename) — rename or move keys
-- [remap](#remap) — build a new structure for every item
-- [cast](#cast) — convert values to the right types
+- [rename](#rename) - rename or move keys
+- [remap](#remap) - build a new structure for every item
+- [cast](#cast) - convert values to the right types
 
 ---
 
@@ -14,6 +14,7 @@ Three tools for turning data you received into data you want. All of them return
 
 ```php
 rename(string|int|array $from, string|int|null $to = null): static
+renameStrict(string|int|array $from, string|int|null $to = null): static
 ```
 
 Renames or moves paths in the collection.
@@ -24,16 +25,17 @@ $c->rename('user.age', 'meta.age');                    // move to another branch
 $c->rename(['id' => 'uuid', 'mail' => 'email']);       // several at once
 ```
 
-Wildcards, filters and `**` in the source are mapped, in order, onto the wildcards of the target:
+Wildcards and `**` in the source map onto the wildcards of the target in order.
 
 ```php
 $c->rename('users.*.mail', 'users.*.email');           // in every user
 $c->rename('users.*.mail', 'emails.*');                // collect into a new list
 $c->rename('**.e_mail', '**.email');                   // at any depth
-$c->rename('users[?legacy].login', 'users.*.username'); // only for legacy users
 ```
 
-Missing sources are skipped. A target with a different number of wildcards than the source throws `InvalidArgumentException`.
+When both a parent and one of its descendants match, the descendant follows the parent to its new path. For example, `rename('**.x', '**.y')` turns `['x' => ['x' => 1]]` into `['y' => ['y' => 1]]`.
+
+`rename()` replaces an occupied destination. Use `renameStrict()` to throw `InvalidArgumentException` if a destination already exists, including a key set to `null`. Both methods skip missing sources and reject conflicting moves or mismatched wildcards.
 
 ---
 
@@ -51,7 +53,6 @@ $users = collection($apiResponse['data'])->remap([
     'name'         => 'profile.full_name',
     'address.city' => 'addresses.0.city',        // dots in the target create nesting
     'tags'         => 'roles.*.slug',            // wildcard -> array
-    'admin'        => 'roles[?slug=admin]',      // filter
     'label'        => fn($u, $key) => "#{$u['user_id']} {$u['profile']['full_name']}",
 ]);
 ```
@@ -123,7 +124,7 @@ A value that is already an instance of the class is kept as is.
 
 ### Callbacks
 
-Any callable receives `($value, $item, $key)` — the value, the whole item (before casting) and the item key:
+Any callable receives `($value, $item, $key)` - the value, the whole item (before casting) and the item key:
 
 ```php
 $orders->cast([
