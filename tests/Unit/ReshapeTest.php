@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Collection\Collection;
 use Collection\Contracts\Caster;
+use Collection\Exceptions\ItemNotFoundException;
+use Collection\Path;
 
 enum CastStatus: string
 {
@@ -165,6 +167,44 @@ test('remap() builds a new structure from paths and callbacks', function () {
 
 test('remap() treats target paths literally', function () {
     expect(Collection::make([['a' => 1]])->remap(['x.*' => 'a'])->first())->toBe(['x' => ['*' => 1]]);
+});
+
+test('remapStrict preserves nulls and reports the missing source and item key', function () {
+    $c = Collection::make([
+        'u1' => ['profile' => ['phone' => null, 'email.work' => 'a@work']],
+        'u2' => ['profile' => ['email.work' => 'b@work']],
+    ]);
+
+    expect($c->remapStrict([
+        'contact.email' => Path::of('profile', 'email.work'),
+        'other' => fn () => null,
+    ])->all())->toBe([
+        'u1' => ['contact' => ['email' => 'a@work'], 'other' => null],
+        'u2' => ['contact' => ['email' => 'b@work'], 'other' => null],
+    ]);
+    expect($c->take(1)->remapStrict(['phone' => 'profile.phone'])->all())->toBe(['u1' => ['phone' => null]]);
+    expect($c->remap(['phone' => 'profile.phone'])->pluck('phone')->all())->toBe([null, null]);
+    expect(fn () => $c->remapStrict(['phone' => 'profile.phone']))->toThrow(
+        ItemNotFoundException::class,
+        'Missing remap source [profile.phone] for item [u2] (target [phone]).',
+    );
+});
+
+test('remapStrict can read several wildcard sources from the same iterator', function () {
+    $entries = (function () {
+        yield 'a' => ['code' => null, 'active' => true];
+        yield 'b' => ['code' => 'B'];
+    })();
+
+    expect(Collection::make([['entries' => $entries]])->remapStrict([
+        'codes' => 'entries.*.code',
+        'active' => 'entries.*.active',
+    ])->first())->toBe([
+        'codes' => ['a' => null, 'b' => 'B'],
+        'active' => ['a' => true],
+    ]);
+    expect(fn () => Collection::make([['entries' => []]])->remapStrict(['codes' => 'entries.*.code']))
+        ->toThrow(ItemNotFoundException::class);
 });
 
 test('remap() clones objects along nested write paths', function () {

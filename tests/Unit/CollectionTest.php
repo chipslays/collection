@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Collection\Collection;
 use Collection\Exceptions\ItemNotFoundException;
+use Collection\Path;
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -2579,6 +2580,40 @@ test('multiply() with 0 returns empty collection', function () {
 // ---------------------------------------------------------------------------
 // crossJoin()
 // ---------------------------------------------------------------------------
+
+test('joinBy matches nested keys strictly and preserves every duplicate pair in order', function () {
+    $alice = ['id' => 1, 'name' => 'Alice'];
+    $bob = ['id' => 1, 'name' => 'Bob'];
+    $carol = ['id' => '1', 'name' => 'Carol'];
+    $a = ['user' => ['id.value' => 1], 'order' => 'A'];
+    $b = ['user' => ['id.value' => 1], 'order' => 'B'];
+    $c = ['user' => ['id.value' => '1'], 'order' => 'C'];
+    $users = Collection::make([$alice, ['name' => 'missing'], $bob, $carol, ['id' => null], ['id' => 2]]);
+    $orders = [$c, ['user' => ['id.value' => null]], $a, [], $b];
+
+    expect($users->joinBy($orders, 'id', Path::of('user', 'id.value'))->all())->toBe([
+        ['left' => $alice, 'right' => $a],
+        ['left' => $alice, 'right' => $b],
+        ['left' => $bob, 'right' => $a],
+        ['left' => $bob, 'right' => $b],
+        ['left' => $carol, 'right' => $c],
+    ]);
+});
+
+test('joinBy reuses a selector and accepts iterable rows with repeated input keys', function () {
+    $left = Collection::make(['a' => ['id' => 7]]);
+    $right = (function () {
+        yield 'a' => 'first';
+        yield 'a' => 'second';
+    })();
+
+    expect($left->joinBy([['id' => 7]], 'id')->count())->toBe(1);
+    expect($left->joinBy($right, fn ($item, $key) => $key)->pluck('right')->all())->toBe(['first', 'second']);
+    expect(fn () => $left->joinBy([['id' => true]], 'id'))->toThrow(
+        InvalidArgumentException::class,
+        'The right join key must be an integer, string or null, got bool.',
+    );
+});
 
 test('crossJoin() produces cartesian product', function () {
     $c = Collection::make([1, 2]);

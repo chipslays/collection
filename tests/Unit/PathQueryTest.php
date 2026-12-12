@@ -3,8 +3,54 @@
 declare(strict_types=1);
 
 use Collection\Collection;
+use Collection\Path;
 use Random\Engine\Mt19937;
 use Random\Randomizer;
+
+test('Path selects one literal field for pluck, sortBy and groupBy', function () {
+    $c = Collection::make([
+        'a' => ['meta' => ['sort.rank' => 2, 'sort' => ['rank' => 1]]],
+        'b' => ['meta' => ['sort.rank' => 1, 'sort' => ['rank' => 2]]],
+    ]);
+    $rank = Path::of('meta', 'sort.rank');
+
+    expect($c->pluck($rank)->all())->toBe([2, 1]);
+    expect($c->sortBy($rank)->keys()->all())->toBe(['b', 'a']);
+    expect($c->sortBy('meta.sort.rank')->keys()->all())->toBe(['a', 'b']);
+    expect($c->groupBy($rank, preserveKeys: true)->get(2)->keys()->all())->toBe(['a']);
+    expect($c->groupBy($rank, preserveKeys: true)->get(1)->keys()->all())->toBe(['b']);
+});
+
+test('matchPaths returns reusable paths and keeps nulls and original keys', function () {
+    $c = Collection::make([
+        'users.0.email' => 'literal',
+        'users' => [
+            ['email' => null],
+            ['email' => 'keep'],
+            ['name' => 'missing'],
+        ],
+    ]);
+    $matches = $c->matchPaths('**.**.email');
+
+    expect($matches->map(fn (array $match) => $match['path']->segments())->all())->toBe([
+        ['users', 0, 'email'],
+        ['users', 1, 'email'],
+    ]);
+    expect($matches->map(fn (array $match) => $c->get($match['path'], 'missing'))->all())->toBe([null, 'keep']);
+    expect($matches->map(fn (array $match) => $match['value'])->all())->toBe([null, 'keep']);
+
+    $matches->filter(fn (array $match) => $match['value'] === null)
+        ->each(fn (array $match) => $c->forget($match['path']));
+
+    expect($c->has(Path::of('users', 0, 'email')))->toBeFalse();
+    expect($c->get('users.0.email'))->toBe('literal');
+    expect($c->matchPaths('users.0.email')->first()['path']->segments())->toBe(['users.0.email']);
+    expect($c->matchPaths('**.missing')->all())->toBe([]);
+
+    $root = $c->matchPaths('**')->first();
+    expect($root['path']->segments())->toBe([]);
+    expect($root['value'])->toBe($c->all());
+});
 
 function queryData(): Collection
 {

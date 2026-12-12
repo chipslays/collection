@@ -65,7 +65,10 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     use FiltersItems;
 
     use Macroable;
+
+    /** @use ReshapesItems<TKey> */
     use ReshapesItems;
+
     use ResolvesPaths;
     use SortsItems;
 
@@ -266,7 +269,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      *
      * @example collect('users.*.emails')->flatten()
      */
-    public function collect(string|int|null $path = null, mixed $default = null): static
+    public function collect(string|int|Path|null $path = null, mixed $default = null): static
     {
         return $this->newInstance($this->getArrayableItems($this->get($path, $default)));
     }
@@ -296,19 +299,45 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example get('users.*[id].email')
      * @example get('missing', fn() => compute())
      */
-    public function get(string|int|null $path = null, mixed $default = null): mixed
+    public function get(string|int|Path|null $path = null, mixed $default = null): mixed
     {
         if ($path === null || $path === '\\@') {
             return $this->items;
         }
 
-        if ($this->hasExactPathKey($this->items, $path)) {
+        if (!$path instanceof Path && $this->hasExactPathKey($this->items, $path)) {
             return $this->items[$path];
         }
 
-        $value = $this->dataGet($this->items, $this->toSegments($path));
+        $value = $this->dataGet($this->items, $this->pathSegments($path));
 
         return $value === static::missing() ? static::resolveValue($default) : $value;
+    }
+
+    /**
+     * List concrete paths and their values in traversal order.
+     *
+     * @param  string|int|array<array-key, array-key>|Path  $path
+     * @return static<int, array{path: Path, value: mixed}>
+     */
+    public function matchPaths(string|int|array|Path $path): static
+    {
+        if ($path === '\\@') {
+            $segments = [];
+        } elseif ((is_string($path) || is_int($path)) && $this->hasExactPathKey($this->items, $path)) {
+            $segments = [(string) $path];
+        } else {
+            $segments = $this->pathSegments($path);
+        }
+
+        $result = [];
+
+        foreach ($this->dataMatches($this->items, $segments) as [$keys, $value]) {
+            $key = serialize(static::literal($keys));
+            $result[$key] ??= ['path' => Path::of(...$keys), 'value' => $value];
+        }
+
+        return $this->newInstance(array_values($result));
     }
 
     /**
@@ -318,13 +347,13 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      *
      * @example getOrPut('cache.token', fn() => generateToken())
      */
-    public function getOrPut(string|int $path, mixed $value): mixed
+    public function getOrPut(string|int|Path $path, mixed $value): mixed
     {
-        if ($this->hasExactPathKey($this->items, $path)) {
+        if (!$path instanceof Path && $this->hasExactPathKey($this->items, $path)) {
             return $this->items[$path];
         }
 
-        $segments = $this->toSegments($path);
+        $segments = $this->pathSegments($path);
         $iterators = new WeakMap;
         $existing = $this->readMatchingValue($this->items, $segments, $iterators);
 
@@ -356,14 +385,22 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example set('users.*.active', true)
      * @example set('settings.theme', 'dark', overwrite: false)
      */
-    public function set(string|int $path, mixed $value = null, bool $overwrite = true): static
+    public function set(string|int|Path $path, mixed $value = null, bool $overwrite = true): static
     {
-        if ($this->hasExactPathKey($this->items, $path)) {
+        if (!$path instanceof Path && $this->hasExactPathKey($this->items, $path)) {
             if ($overwrite) {
                 $this->items[$path] = $value;
             }
-        } else {
-            $this->dataSet($this->items, $this->toSegments($path), $value, $overwrite);
+
+            return $this;
+        }
+
+        $segments = $this->pathSegments($path);
+
+        if ($segments !== []) {
+            $this->dataSet($this->items, $segments, $value, $overwrite);
+        } elseif ($overwrite) {
+            $this->replacePathRoot($this->items, $value);
         }
 
         return $this;
@@ -375,7 +412,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example put('name', 'Alice')
      * @example put('user.name', 'Alice')
      */
-    public function put(string|int $key, mixed $value): static
+    public function put(string|int|Path $key, mixed $value): static
     {
         return $this->set($key, $value);
     }
@@ -390,7 +427,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example has(['id', 'email'])
      * @example has('users.*.email')   // at least one user has the key
      */
-    public function has(string|int|array $key, string|int ...$more): bool
+    public function has(string|int|array|Path $key, string|int|Path ...$more): bool
     {
         foreach (is_array($key) ? [...array_values($key), ...$more] : [$key, ...$more] as $path) {
             if (!$this->pathExists($path)) {
@@ -406,7 +443,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      *
      * @example hasKey('user.name')
      */
-    public function hasKey(string|int|array $key, string|int ...$more): bool
+    public function hasKey(string|int|array|Path $key, string|int|Path ...$more): bool
     {
         return $this->has($key, ...$more);
     }
@@ -417,7 +454,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example hasAny('email', 'phone')
      * @example hasAny(['email', 'phone'])
      */
-    public function hasAny(string|int|array $key, string|int ...$more): bool
+    public function hasAny(string|int|array|Path $key, string|int|Path ...$more): bool
     {
         foreach (is_array($key) ? [...array_values($key), ...$more] : [$key, ...$more] as $path) {
             if ($this->pathExists($path)) {
@@ -433,7 +470,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      *
      * @example hasAll('id', 'email')
      */
-    public function hasAll(string|int ...$paths): bool
+    public function hasAll(string|int|Path ...$paths): bool
     {
         return $this->has($paths);
     }
@@ -445,9 +482,9 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example forget('users.*.password', 'meta')
      * @example forget(['a', 'b'])
      */
-    public function forget(mixed $keys, string|int ...$more): static
+    public function forget(mixed $keys, string|int|Path ...$more): static
     {
-        $keys = is_string($keys) || is_int($keys) ? [$keys, ...$more] : $this->getArrayableItems($keys);
+        $keys = is_string($keys) || is_int($keys) || $keys instanceof Path ? [$keys, ...$more] : $this->getArrayableItems($keys);
 
         foreach ($keys as $path) {
             if ((is_string($path) || is_int($path)) && $this->hasExactPathKey($this->items, $path)) {
@@ -456,7 +493,13 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
                 continue;
             }
 
-            $this->dataForget($this->items, $this->toSegments($path));
+            $segments = $this->pathSegments($path);
+
+            if ($path instanceof Path && $segments === []) {
+                return $this->clear();
+            }
+
+            $this->dataForget($this->items, $segments);
         }
 
         return $this;
@@ -467,7 +510,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      *
      * @example remove('user.token')
      */
-    public function remove(mixed $keys, string|int ...$more): static
+    public function remove(mixed $keys, string|int|Path ...$more): static
     {
         return $this->forget($keys, ...$more);
     }
@@ -478,7 +521,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example pull('token')
      * @example pull('missing', 'n/a')  // 'n/a'
      */
-    public function pull(string|int $path, mixed $default = null): mixed
+    public function pull(string|int|Path $path, mixed $default = null): mixed
     {
         $value = $this->get($path, $default);
         $this->forget($path);
@@ -494,7 +537,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example count('users.*.emails')
      */
     #[Override]
-    public function count(string|int|null $path = null): int
+    public function count(string|int|Path|null $path = null): int
     {
         if ($path === null) {
             return count($this->items);
@@ -515,7 +558,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example make(['a' => 1, 'b' => 2])->keys()  // ['a', 'b']
      * @example keys('user')  // keys of the array at 'user'
      */
-    public function keys(string|int|null $path = null): static
+    public function keys(string|int|Path|null $path = null): static
     {
         $value = $path === null ? $this->items : $this->get($path);
 
@@ -831,6 +874,45 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     public function combine(mixed $values): static
     {
         return $this->newInstance(array_combine($this->items, $this->getArrayableItems($values)));
+    }
+
+    /**
+     * Inner join by paths or callbacks, returning a pair for every matching row.
+     *
+     * @template TRight
+     *
+     * @param  iterable<array-key, TRight>  $items
+     * @return static<int, array{left: TValue, right: TRight}>
+     *
+     * @throws InvalidArgumentException for a key other than int, string or null
+     */
+    public function joinBy(iterable $items, mixed $leftKey, mixed $rightKey = null): static
+    {
+        $retrieveLeft = $this->valueRetriever($leftKey);
+        $retrieveRight = $this->valueRetriever($rightKey ?? $leftKey);
+        $rightByKey = [];
+
+        foreach ($items as $key => $right) {
+            $joinKey = self::joinKey($retrieveRight($right, $key), 'right');
+
+            if ($joinKey !== null) {
+                $rightByKey[$joinKey][] = $right;
+            }
+        }
+
+        $result = [];
+
+        foreach ($this->items as $key => $left) {
+            $joinKey = self::joinKey($retrieveLeft($left, $key), 'left');
+
+            if ($joinKey !== null) {
+                foreach ($rightByKey[$joinKey] ?? [] as $right) {
+                    $result[] = ['left' => $left, 'right' => $right];
+                }
+            }
+        }
+
+        return $this->newInstance($result);
     }
 
     /**
@@ -1325,9 +1407,9 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example mapPath('price', fn($p) => round($p * 1.2, 2))
      * @example mapPath('tags.*.name', strtoupper(...))
      */
-    public function mapPath(string|int|array $path, callable $callback): static
+    public function mapPath(string|int|array|Path $path, callable $callback): static
     {
-        $segments = $this->toSegments($path);
+        $segments = $this->pathSegments($path);
         $callback = static::adaptCallback($callback);
         $result = [];
 
@@ -1564,13 +1646,13 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example only(['user.name', 'meta'])
      * @example only('users.*.email')
      */
-    public function only(mixed $keys, string|int ...$more): static
+    public function only(mixed $keys, string|int|Path ...$more): static
     {
         if ($keys === null) {
             return $this->newInstance($this->items);
         }
 
-        $keys = is_string($keys) || is_int($keys) ? [$keys, ...$more] : $this->getArrayableItems($keys);
+        $keys = is_string($keys) || is_int($keys) || $keys instanceof Path ? [$keys, ...$more] : $this->getArrayableItems($keys);
 
         return $this->newInstance($this->pickPaths($this->items, $keys));
     }
@@ -1581,13 +1663,13 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      * @example except('password')
      * @example except(['user.token', 'users.*.password'])
      */
-    public function except(mixed $keys, string|int ...$more): static
+    public function except(mixed $keys, string|int|Path ...$more): static
     {
         if ($keys === null) {
             return $this->newInstance($this->items);
         }
 
-        $keys = is_string($keys) || is_int($keys) ? [$keys, ...$more] : $this->getArrayableItems($keys);
+        $keys = is_string($keys) || is_int($keys) || $keys instanceof Path ? [$keys, ...$more] : $this->getArrayableItems($keys);
         $items = $this->items;
 
         foreach ($keys as $path) {
@@ -1597,7 +1679,13 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
                 continue;
             }
 
-            $this->dataForget($items, $this->toSegments($path), true);
+            $segments = $this->pathSegments($path);
+
+            if ($path instanceof Path && $segments === []) {
+                return $this->newInstance();
+            }
+
+            $this->dataForget($items, $segments, true);
         }
 
         return $this->newInstance($items);
@@ -2638,9 +2726,10 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
         return $value instanceof Closure ? $value() : $value;
     }
 
-    private function pathExists(string|int $path): bool
+    private function pathExists(string|int|Path $path): bool
     {
-        return $this->hasExactPathKey($this->items, $path) || $this->dataHas($this->items, $this->toSegments($path));
+        return (!$path instanceof Path && $this->hasExactPathKey($this->items, $path))
+            || $this->dataHas($this->items, $this->pathSegments($path));
     }
 
     /**
@@ -2655,7 +2744,7 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
             if (is_array($target) && (is_string($path) || is_int($path)) && $this->hasExactPathKey($target, $path)) {
                 $picked = [$path => $target[$path]];
             } else {
-                $picked = $this->dataPick($target, $this->toSegments($path));
+                $picked = $this->dataPick($target, $this->pathSegments($path));
             }
 
             if ($picked !== $missing) {
@@ -2782,6 +2871,19 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
         };
     }
 
+    private static function joinKey(mixed $value, string $side): string|int|null
+    {
+        return match (true) {
+            $value === null, is_int($value) => $value,
+            is_string($value) => 's:'.$value,
+            default => throw new InvalidArgumentException(sprintf(
+                'The %s join key must be an integer, string or null, got %s.',
+                $side,
+                get_debug_type($value),
+            )),
+        };
+    }
+
     private static function looksLikeJson(string $value): bool
     {
         $trimmed = ltrim($value);
@@ -2789,8 +2891,8 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
         return ($trimmed !== '' && ($trimmed[0] === '[' || $trimmed[0] === '{')) && json_validate($value);
     }
 
-    private static function offsetPath(mixed $offset): string|int
+    private static function offsetPath(mixed $offset): string|int|Path
     {
-        return is_int($offset) || is_string($offset) ? $offset : (string) static::normalizeKey($offset);
+        return is_int($offset) || is_string($offset) || $offset instanceof Path ? $offset : (string) static::normalizeKey($offset);
     }
 }

@@ -3,6 +3,49 @@
 declare(strict_types=1);
 
 use Collection\Collection;
+use Collection\Path;
+
+test('literal path objects coexist with string paths and work in bracket access', function () {
+    $c = Collection::make([
+        'hosts.example.com.ip' => 'top',
+        'hosts' => ['example.com' => ['ip' => 'nested', '*' => 'literal']],
+    ]);
+    $ip = Path::of('hosts', 'example.com', 'ip');
+    $segments = $ip->segments();
+    $segments[1] = 'other';
+
+    expect($ip->segments())->toBe(['hosts', 'example.com', 'ip']);
+    expect($c->get('hosts.example.com.ip'))->toBe('top');
+    expect($c->get('hosts.example\.com.ip'))->toBe('nested');
+    expect($c[$ip])->toBe('nested');
+    expect($c->get(Path::of('hosts', 'example.com', '*')))->toBe('literal');
+
+    $c[$ip] = null;
+    expect(isset($c[$ip]))->toBeFalse();
+    expect($c->has($ip, 'hosts.example.com.ip'))->toBeTrue();
+    expect($c->get($ip, 'fallback'))->toBeNull();
+    expect($c->getOrPut($ip, fn () => 'fallback'))->toBeNull();
+    expect($c->only($ip)->all())->toBe(['hosts' => ['example.com' => ['ip' => null]]]);
+    expect($c->except($ip)->has($ip))->toBeFalse();
+    expect($c->has($ip))->toBeTrue();
+
+    unset($c[$ip]);
+    expect($c->has($ip))->toBeFalse();
+    expect($c->set($ip, 'replaced')->get($ip))->toBe('replaced');
+    expect($c->get('hosts.example.com.ip'))->toBe('top');
+});
+
+test('an empty Path addresses the collection root', function () {
+    $c = Collection::make(['old' => 1]);
+    $root = Path::of();
+
+    expect($c->get($root))->toBe(['old' => 1]);
+    expect($c->has($root))->toBeTrue();
+    expect($c->set($root, ['new' => 2], overwrite: false)->all())->toBe(['old' => 1]);
+    expect(fn () => $c->set($root, 2))->toThrow(InvalidArgumentException::class);
+    expect($c->set($root, ['new' => 2])->all())->toBe(['new' => 2]);
+    expect($c->forget($root)->all())->toBe([]);
+});
 
 final class ReadonlyPathFixture
 {

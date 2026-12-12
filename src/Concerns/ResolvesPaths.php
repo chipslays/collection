@@ -8,6 +8,7 @@ use ArrayAccess;
 use BackedEnum;
 use Closure;
 use Collection\Exceptions\ItemNotFoundException;
+use Collection\Path;
 use Error;
 use InvalidArgumentException;
 use ReflectionException;
@@ -96,6 +97,14 @@ trait ResolvesPaths
     private function hasExactPathKey(array $items, string|int $path): bool
     {
         return !str_starts_with((string) $path, self::LITERAL_PATH_PREFIX) && array_key_exists($path, $items);
+    }
+
+    /**
+     * Resolve an input path while keeping explicit Path objects literal.
+     */
+    private function pathSegments(string|int|array|Path $path): array
+    {
+        return $path instanceof Path ? static::literal($path->segments()) : $this->toSegments($path);
     }
 
     /**
@@ -476,7 +485,7 @@ trait ResolvesPaths
     {
         $result = [];
 
-        if ((is_string($by) || is_int($by)) && static::isPlainPath($segments = $this->toSegments($by))) {
+        if ((is_string($by) || is_int($by) || $by instanceof Path) && static::isPlainPath($segments = $this->pathSegments($by))) {
             $fast = $this->retrieveShallow($segments);
 
             if ($fast !== null) {
@@ -922,11 +931,7 @@ trait ResolvesPaths
     {
         // A path made entirely of descent selectors matches the root itself.
         if (array_all(array_slice($segments, $offset), static fn ($segment) => is_array($segment) && $segment['t'] === 'd')) {
-            if (!is_array($value)) {
-                throw new InvalidArgumentException('Replacing the collection root requires an array.');
-            }
-
-            $target = $value;
+            $this->replacePathRoot($target, $value);
 
             return;
         }
@@ -947,6 +952,15 @@ trait ResolvesPaths
 
             $this->dataSet($target, $path, $value, true, $cloneObjects);
         }
+    }
+
+    private function replacePathRoot(mixed &$target, mixed $value): void
+    {
+        if (!is_array($value)) {
+            throw new InvalidArgumentException('Replacing the collection root requires an array.');
+        }
+
+        $target = $value;
     }
 
     /**
@@ -1468,7 +1482,7 @@ trait ResolvesPaths
             return static fn ($item) => $item;
         }
 
-        $segments = $this->toSegments($value);
+        $segments = $this->pathSegments($value);
         $missing = static::missing();
 
         $slow = function ($item) use ($segments, $missing) {

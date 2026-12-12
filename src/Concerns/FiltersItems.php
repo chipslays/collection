@@ -7,6 +7,7 @@ namespace Collection\Concerns;
 use Closure;
 use Collection\Exceptions\ItemNotFoundException;
 use Collection\Exceptions\MultipleItemsFoundException;
+use Collection\Path;
 use InvalidArgumentException;
 use Stringable;
 use WeakMap;
@@ -35,7 +36,7 @@ trait FiltersItems
      * Same arguments as where(), except that ('path', $value) compares
      * strictly (===). Use where() for Laravel's loose comparison.
      *
-     * @param  (callable(TValue, TKey): mixed)|string|int|array|null  $callback
+     * @param  (callable(TValue, TKey): mixed)|string|int|array|Path|null  $callback
      * @return static<TKey, TValue>
      *
      * @example filter()
@@ -456,9 +457,9 @@ trait FiltersItems
      * @example value('email')
      * @example value('price', 0)
      */
-    public function value(string|int|array $path, mixed $default = null): mixed
+    public function value(string|int|array|Path $path, mixed $default = null): mixed
     {
-        $segments = $this->toSegments($path);
+        $segments = $this->pathSegments($path);
         $iterators = new WeakMap;
 
         foreach ($this->items as $item) {
@@ -478,9 +479,9 @@ trait FiltersItems
      * @example find('id', 42)
      * @example find('user.email', 'a@b.c', default: [])
      */
-    public function find(string|int|array $path, mixed $value, mixed $default = null): mixed
+    public function find(string|int|array|Path $path, mixed $value, mixed $default = null): mixed
     {
-        $segments = $this->toSegments($path);
+        $segments = $this->pathSegments($path);
         $iterators = new WeakMap;
 
         foreach ($this->items as $item) {

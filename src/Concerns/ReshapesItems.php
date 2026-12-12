@@ -7,15 +7,19 @@ namespace Collection\Concerns;
 use BackedEnum;
 use Closure;
 use Collection\Contracts\Caster;
+use Collection\Exceptions\ItemNotFoundException;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Exception;
 use InvalidArgumentException;
 use Stringable;
 use UnitEnum;
+use WeakMap;
 
 /**
  * Reshaping data: rename/move paths, remap items to a new structure, cast values.
+ *
+ * @template TKey of array-key
  */
 trait ReshapesItems
 {
@@ -303,6 +307,8 @@ trait ReshapesItems
      * segments, or a callback fn($item, $key). Missing sources give null.
      * Target paths are literal: dots create nesting, the wildcard has no meaning.
      *
+     * @return static<TKey, array<array-key, mixed>>
+     *
      * @example remap([
      *     'id'          => 'user_id',
      *     'name'        => 'profile.full_name',
@@ -313,10 +319,34 @@ trait ReshapesItems
      */
     public function remap(array $map): static
     {
+        return $this->remapItems($map, strict: false);
+    }
+
+    /**
+     * Remap every item, requiring each source path to exist.
+     *
+     * @return static<TKey, array<array-key, mixed>>
+     *
+     * @throws ItemNotFoundException for a missing source path
+     */
+    public function remapStrict(array $map): static
+    {
+        return $this->remapItems($map, strict: true);
+    }
+
+    /**
+     * @return static<TKey, array<array-key, mixed>>
+     */
+    private function remapItems(array $map, bool $strict): static
+    {
         $fields = [];
+        $iterators = $strict ? new WeakMap : null;
 
         foreach ($map as $target => $source) {
-            $fields[] = [$this->toSegments((string) $target, wildcards: false), $this->valueRetriever($source)];
+            $retrieve = $iterators !== null && $source !== null && !$this->useAsCallable($source)
+                ? $this->requiredRemapSource($source, $target, $iterators)
+                : $this->valueRetriever($source);
+            $fields[] = [$this->toSegments((string) $target, wildcards: false), $retrieve];
         }
 
         $result = [];
@@ -332,6 +362,27 @@ trait ReshapesItems
         }
 
         return $this->newInstance($result);
+    }
+
+    private function requiredRemapSource(mixed $source, string|int $target, WeakMap $iterators): Closure
+    {
+        $segments = $this->pathSegments($source);
+        $label = is_string($source) || is_int($source) ? (string) $source : $this->formatConcretePath($segments);
+
+        return function ($item, $key) use ($segments, $label, $target, $iterators) {
+            $value = $this->readMatchingValue($item, $segments, $iterators);
+
+            if ($value === static::missing()) {
+                throw new ItemNotFoundException(sprintf(
+                    'Missing remap source [%s] for item [%s] (target [%s]).',
+                    $label,
+                    $key,
+                    $target,
+                ));
+            }
+
+            return $value;
+        };
     }
 
     // -----------------------------------------------------------------
