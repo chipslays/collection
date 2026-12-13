@@ -42,7 +42,7 @@ $users->get('*[id].profile.name');
 ## Why Collection
 
 - **Paths everywhere.** Read, update or remove nested values with `user.address.city`, `users.*.email` or `**.email`. Reuse the same syntax for filtering, grouping and aggregation.
-- **Lazy pipelines.** Stream generators with [LazyCollection](docs/lazy.md). Filter, transform and batch rows as they arrive, or stop after the first few matches.
+- **Lazy pipelines.** Read [text files](docs/lazy.md#lines), [CSV and TSV](docs/lazy.md#csv) or generators one record at a time. Filter, transform and batch rows as they arrive.
 - **Explicit checks.** Distinguish missing fields from `null` with `wherePresent()` and `whereMissing()`. Require a match with `getOrFail()` or reject duplicate keys with `keyByOrFail()`.
 - **Reshape records.** Pick and rename fields with `remap()`, convert types with `cast()` and turn a nested list into individual rows with `expand()`.
 - **A familiar Laravel-style API.** Use methods such as `map`, `filter`, `groupBy` and `chunkBy` in standalone PHP. [Laravel compatibility guide](docs/laravel.md)
@@ -76,7 +76,7 @@ $c = collection($array); // global helper
 |---|---|
 | [Getting Started](docs/getting-started.md) | creating collections, conventions, exceptions, subclassing |
 | [Paths: Dot-Notation & Wildcards](docs/paths.md) | `user.name`, `users.*.email`, `**.email`, [reusable paths](docs/paths.md#building-and-parsing-paths) |
-| [Lazy Collections](docs/lazy.md) | generators, streaming transforms, bounded batches and replay |
+| [Lazy Collections](docs/lazy.md) | `lines`, `csv`, generators, bounded batches and replay |
 | [Reading, Writing & Converting](docs/reading-writing.md) | `get`, `getMany`, `set`, `redact`, `diffPaths`, `toJson`… |
 | [Filtering & Finding](docs/filtering.md) | `where`, `whereHas`, `filter`, `first`, `sole`, `contains`, `unique`… |
 | [Transforming](docs/transforming.md) | `map`, `pluck`, `compact`, `expand`, `mapPath`, `flatten`, `toTree`, `reduce`… |

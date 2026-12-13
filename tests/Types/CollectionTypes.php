@@ -53,6 +53,8 @@ function collectionTypeInference(array $input): void
     assertType('Collection\Collection<string, string>', $users->lazy()->map(fn ($user) => $user->name)->take(2)->collect());
     assertType('Collection\LazyCollection<string, CollectionTypeFixtures\User>', LazyCollection::make($input)->remember());
     assertType('Collection\LazyCollection<int, int>', LazyCollection::range(0, 10)->filter(fn ($n) => $n > 1));
+    assertType('Collection\LazyCollection<int, string>', LazyCollection::lines('events.log')->take(5));
+    assertType('Collection\LazyCollection<int, array<string|null>>', LazyCollection::csv('orders.csv'));
     assertType('Collection\Collection<string, CollectionTypeFixtures\User>', $users->semiJoinBy([], 'name'));
 
     assertType('Collection\Collection<string, CollectionTypeFixtures\User>', new Collection($input));

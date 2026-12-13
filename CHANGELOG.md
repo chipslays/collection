@@ -13,6 +13,7 @@ Stream large inputs with `LazyCollection`, build reusable paths and reshape nest
 ### Added
 
 - `LazyCollection`, `Collection::lazy()` and replayable streams with `remember()`.
+- `LazyCollection::lines()` and `csv()` read paths, streams and stream factories on demand. Configure encodings, line numbers, headers, quoting, size limits and column mismatch handling.
 - `compact()` and `compactRecursive()` remove only nulls and preserve keys.
 - `defaults()` and `defaultsRecursive()` fill missing keys without overwriting explicit nulls.
 - `expand()` emits one row for each child at a nested path.

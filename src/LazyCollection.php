@@ -6,8 +6,10 @@ namespace Collection;
 
 use Closure;
 use Collection\Exceptions\ItemNotFoundException;
+use Collection\Internal\CsvReader;
 use Collection\Internal\ReplayBuffer;
 use Collection\Internal\RowOperations;
+use Collection\Internal\TextSource;
 use Countable;
 use Generator;
 use InvalidArgumentException;
@@ -58,6 +60,70 @@ final class LazyCollection implements Countable, IteratorAggregate, JsonSerializ
     public static function make(iterable|Closure $source = [], string $wildcard = '*', string $delimiter = '.'): self
     {
         return new self($source, $wildcard, $delimiter);
+    }
+
+    /**
+     * Read a file, borrowed stream or factory that opens a fresh stream.
+     *
+     * @param  string|resource|Closure(): resource  $source
+     * @return self<int, string>
+     */
+    public static function lines(
+        mixed $source,
+        bool $skipEmpty = false,
+        bool $trim = false,
+        int $skip = 0,
+        bool $keepLineEndings = false,
+        bool $lineNumbers = false,
+        ?string $comment = null,
+        ?string $encoding = null,
+        bool $stripBom = true,
+        ?int $maxLineBytes = null,
+    ): self {
+        if ($comment === '') {
+            throw new InvalidArgumentException('A comment prefix cannot be empty.');
+        }
+        $input = new TextSource($source, $skip, $encoding, $stripBom, $maxLineBytes);
+
+        return new self(static fn () => $input->lines($skipEmpty, $trim, $keepLineEndings, $lineNumbers, $comment));
+    }
+
+    /**
+     * Stream delimited records, using the first record as column names by default.
+     *
+     * @param  string|resource|Closure(): resource  $source
+     * @param  bool|list<string>|Closure(list<string>): list<string>  $header
+     * @param  'throw'|'skip'|'pad'|Closure(list<string>, list<string>, int): ?array  $onMismatch
+     * @return self<int, array<array-key, string|null>>
+     */
+    public static function csv(
+        mixed $source,
+        bool|array|Closure $header = true,
+        string $delimiter = ',',
+        string $enclosure = '"',
+        string $escape = '',
+        bool $skipEmpty = true,
+        bool $trim = false,
+        int $skip = 0,
+        bool $lineNumbers = false,
+        ?string $comment = null,
+        ?string $encoding = null,
+        bool $stripBom = true,
+        string|Closure $onMismatch = 'throw',
+        ?int $maxRecordBytes = null,
+        string $wildcard = '*',
+        string $pathDelimiter = '.',
+    ): self {
+        if ($comment === '') {
+            throw new InvalidArgumentException('A comment prefix cannot be empty.');
+        }
+        $input = new TextSource($source, $skip, $encoding, $stripBom, $maxRecordBytes);
+        $csv = new CsvReader(
+            $input, $header, $delimiter, $enclosure, $escape,
+            $skipEmpty, $trim, $lineNumbers, $comment, $onMismatch, $maxRecordBytes,
+        );
+
+        return new self($csv->rows(...), $wildcard, $pathDelimiter);
     }
 
     /** @return self<int, int> */
