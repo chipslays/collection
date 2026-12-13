@@ -14,7 +14,7 @@ $laravelCollection = new \Illuminate\Support\Collection($c->all());
 
 ## Method availability
 
-The package provides every method in that list except `lazy()`. It materializes its input when the collection is created. The [path guide](paths.md#argument-forms) describes which arguments are paths, how missing values differ from `null`, and which methods mutate the collection.
+`Collection` materializes its input at creation. Its `lazy()` method defers subsequent operations. For streaming input use [LazyCollection::make](lazy.md) directly. The lazy API implements a subset of collection methods. The [path guide](paths.md#argument-forms) describes which arguments are paths, how missing values differ from `null`, and which methods mutate the collection.
 
 ## Named arguments and signatures
 
@@ -47,7 +47,7 @@ Collection also adds a `Randomizer` to `random()` and `shuffle()`, key-preservat
 
 - recursive descent `**.email` in methods that take a path
 - reshaping: `rename`, `renameStrict`, `remap`, `remapStrict`, `cast`, `castUsing`
-- paths: literal `Path` objects, `matchPaths`, `set` with `overwrite: false`, `hasAll`, `hasKey`, `remove`, `collect('path')`, `count('path')`, `keys('path')`, `mapPath`, `evolve`, `find`
+- paths: literal and parsed `Path` objects, `matchPaths`, `set` with `overwrite: false`, `hasAll`, `hasKey`, `remove`, `collect('path')`, `count('path')`, `keys('path')`, `mapPath`, `evolve`, `find`
 - items: `filterMap`, `mapKeys`, `firstKey`, `lastKey`, `insert`, `copy`, `clear`, `isList`, `isAssoc`
 - filters: `whereContains`, `whereStartsWith`, `whereEndsWith`, `whereMatches`
 - aggregates: `product`, `minBy`, `maxBy`, `standardDeviation`

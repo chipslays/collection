@@ -74,6 +74,8 @@ remapStrict(array $map): static
 
 Uses the same mapping as `remap()` and throws `Collection\Exceptions\ItemNotFoundException` on the first missing source. The error includes the source path, the original item key and the target. An explicit `null` value is valid, including a callback result. Wildcard sources require at least one match and keep the usual wildcard result shape.
 
+`remapStrict()` rejects duplicate or overlapping target paths with `InvalidArgumentException` before processing any rows. For example, `x` and `x.y` conflict in either order. Sibling targets `x.y` and `x.z` work together. Use `x\.y` for a literal key containing a dot. Ordinary `remap()` still writes targets in order.
+
 ```php
 $rows = Collection::make(['u7' => ['profile' => ['name' => 'Alice']]]);
 
@@ -86,7 +88,7 @@ $rows->remapStrict(['phone' => 'profile.phone']);
 ## cast()
 
 ```php
-cast(string|int|array $casts, mixed $caster = null): static
+cast(string|int|array|Path $casts, mixed $caster = null): static
 ```
 
 Converts values at paths inside **every item**:
@@ -109,8 +111,12 @@ Missing paths are left untouched. Named casters keep `null` as `null`; callables
 
 ### Built-in casters
 
+`strict_int` and `strict_bool` throw `InvalidArgumentException` for invalid non-null inputs, including whitespace-padded strings. To accept padding explicitly, use a chain such as `['trim', 'strict_int']`.
+
 | Caster | Result |
 |---|---|
+| `strict_int` | integer or in-range decimal string with optional sign and leading zeros |
+| `strict_bool` | boolean, integer 0 or 1, or one of the case-insensitive strings `0`, `1`, `true`, `false`, `on`, `off`, `yes`, `no` |
 | `int`, `integer` | `(int)`; a `DateTimeInterface` becomes its timestamp |
 | `float`, `double`, `real` | `(float)`; `float:2` rounds to 2 decimals |
 | `decimal:2` | fixed-point **string**, `'12.50'` |

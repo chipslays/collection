@@ -18,7 +18,7 @@
 
 ## Installation
 
-Requires **PHP 8.4+**. No other dependencies.
+Requires **PHP 8.4+**, JSON and mbstring. No other Composer packages are required at runtime.
 
 ```bash
 composer require collection/collection
@@ -36,7 +36,9 @@ $c = Collection::make(['apple', 'banana']);
 $c = collection(['apple', 'banana']);          // global helper, same as make()
 ```
 
-The constructor accepts arrays, other collections, `Arrayable`, `Traversable`, `JsonSerializable`, objects with a `toArray()` method (Laravel collections, Eloquent models…), `null` (empty collection) or a single value (wrapped into an array).
+The constructor accepts arrays, other collections, `Arrayable`, `Traversable`, `JsonSerializable`, objects with a public `toArray()` callable without arguments (Laravel collections, Eloquent models…), `null` (empty collection) or a single value (wrapped into an array).
+
+If a declared `toArray()` is inaccessible or requires arguments, conversion uses the object's public properties. Iterables are materialized with their keys, so later entries replace earlier entries with the same key.
 
 ### make()
 
@@ -134,9 +136,9 @@ Inside items, a path that does not exist reads as `null`, exactly like Laravel's
 
 | Exception | Thrown by | Extends |
 |---|---|---|
-| `Collection\Exceptions\ItemNotFoundException` | `sole()`, `firstOrFail()`, `remapStrict()` | `UnderflowException` 👉 `RuntimeException` |
+| `Collection\Exceptions\ItemNotFoundException` | `sole()`, `firstOrFail()`, `getOrFail()`, `remapStrict()` | `UnderflowException` 👉 `RuntimeException` |
 | `Collection\Exceptions\MultipleItemsFoundException` | `sole()` (has `getCount()`) | `OverflowException` 👉 `RuntimeException` |
-| `InvalidArgumentException` | bad operator, bad pattern, invalid sizes/steps, bad wildcard/delimiter, scalar JSON | |
+| `InvalidArgumentException` | invalid or duplicate `keyByOrFail()` key, conflicting `remapStrict()` targets, invalid strict cast, bad operator, bad pattern, invalid sizes/steps, bad wildcard/delimiter, scalar JSON | |
 | `UnexpectedValueException` | `ensure()`, `reduceSpread()` | |
 | `JsonException` | invalid JSON in `make()`/`fromJson()`/`toJson()` | |
 

@@ -4,7 +4,7 @@
 
 Filtering methods return a new collection and **preserve keys** - call `values()` to re-index. Conditions use [where-style arguments](getting-started.md#conditions-where-style-arguments); a missing path reads as `null`.
 
-- Filtering: [filter](#filter) · [reject](#reject) · [where](#where) · [whereStrict](#wherestrict) · [whereIn / whereNotIn](#wherein--wherenotin) · [whereNull / whereNotNull](#wherenull--wherenotnull) · [whereBetween / whereNotBetween](#wherebetween--wherenotbetween) · [whereContains / whereStartsWith / whereEndsWith](#wherecontains--wherestartswith--whereendswith) · [whereMatches](#wherematches) · [whereInstanceOf](#whereinstanceof) · [unique](#unique) · [duplicates](#duplicates)
+- Filtering: [filter](#filter) · [reject](#reject) · [where](#where) · [whereStrict](#wherestrict) · [whereHas](#wherehas) · [whereIn / whereNotIn](#wherein--wherenotin) · [wherePresent / whereMissing](#wherepresent--wheremissing) · [whereNull / whereNotNull](#wherenull--wherenotnull) · [whereBetween / whereNotBetween](#wherebetween--wherenotbetween) · [whereContains / whereStartsWith / whereEndsWith](#wherecontains--wherestartswith--whereendswith) · [whereMatches](#wherematches) · [whereInstanceOf](#whereinstanceof) · [unique](#unique) · [duplicates](#duplicates)
 - Taking runs: [takeUntil / takeWhile / skipUntil / skipWhile](#takeuntil--takewhile--skipuntil--skipwhile)
 - Finding one item: [first / last](#first--last) · [firstWhere](#firstwhere) · [firstOrFail](#firstorfail) · [sole](#sole) · [value](#value) · [find](#find) · [firstKey / lastKey](#firstkey--lastkey) · [search](#search) · [after / before](#after--before)
 - Yes/no questions: [contains](#contains) · [containsStrict](#containsstrict) · [doesntContain](#doesntcontain) · [every](#every) · [hasSole / hasMany](#hassole--hasmany)
@@ -53,6 +53,19 @@ $users->where('profile.age', '>=', 18);
 $users->where(fn($u) => $u['score'] > 50);
 ```
 
+### whereHas()
+
+```php
+$users->whereHas('orders');
+$users->whereHas('orders', 'status', 'paid');
+$users->whereHas('orders', 'total', '>', 1000);
+$users->whereHas('orders', fn ($orders) => $orders
+    ->where('status', 'paid')
+    ->where('total', '>', 1000));
+```
+
+Keep the original parent keys. A missing, non-iterable or empty child list does not match. A where-style condition stops at the first qualifying child. A query receives the child collection and parent key and must return a boolean or a collection. A non-empty result counts as a match. Chaining conditions inside one query requires the same child to satisfy them all. For a query, arrays and collections keep child keys. Other iterables are reindexed to keep every record even when keys repeat.
+
 ### whereStrict()
 
 `whereStrict('status', 1)` - same as `where('status', '===', 1)`.
@@ -63,11 +76,22 @@ $users->where(fn($u) => $u['score'] > 50);
 whereIn(mixed $key, iterable $values, bool $strict = false): static
 ```
 
-Also `whereInStrict()` and `whereNotInStrict()`.
+Also `whereInStrict()` and `whereNotInStrict()`. All four methods use every value yielded by the input, even if its keys repeat. Strict filters index scalar values for large inputs and preserve PHP `===` semantics.
 
 ```php
 $users->whereIn('role', ['admin', 'editor']);
 $users->whereNotIn('status', ['banned']);
+```
+
+### wherePresent / whereMissing
+
+Both methods preserve row keys. A path is present when it has at least one concrete match, even if its value is `null`. An empty wildcard has no matches. Use a string, integer, literal segment list or `Path`.
+
+```php
+$rows = collection([['email' => null], [], ['email' => 'a@example.org']]);
+$rows->wherePresent('email')->keys()->all(); // [0, 2]
+$rows->whereMissing('email')->keys()->all(); // [1]
+$rows->whereNull('email')->keys()->all();    // [0, 1]
 ```
 
 ### whereNull / whereNotNull

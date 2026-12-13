@@ -4,7 +4,7 @@
 
 Every method accepts arrays, collections and any iterable, and returns a new collection.
 
-[merge](#merge) · [mergeRecursive](#mergerecursive) · [replace / replaceRecursive](#replace--replacerecursive) · [concat](#concat) · [union](#union) · [combine](#combine) · [diff…](#diff) · [intersect…](#intersect) · [symmetricDiff](#symmetricdiff) · [zip / unzip](#zip--unzip) · [joinBy](#joinby) · [crossJoin](#crossjoin) · [multiply](#multiply)
+[merge](#merge) · [mergeRecursive](#mergerecursive) · [replace / replaceRecursive](#replace--replacerecursive) · [concat](#concat) · [union](#union) · [combine](#combine) · [diff…](#diff) · [intersect…](#intersect) · [symmetricDiff](#symmetricdiff) · [zip / unzip](#zip--unzip) · [joinBy](#joinby) · [leftJoinBy](#leftjoinby) · [semiJoinBy / antiJoinBy](#semijoinby--antijoinby) · [crossJoin](#crossjoin) · [multiply](#multiply)
 
 ---
 
@@ -107,6 +107,23 @@ $users->joinBy($orders, 'id', 'user.id')->all();
 ```
 
 Integer and string keys compare strictly, so `7` and `'7'` are distinct. Rows with missing or `null` keys are skipped. Other key types throw `InvalidArgumentException`. Duplicate keys produce every matching pair in left input order, then in right input order for each left row.
+
+### leftJoinBy()
+
+```php
+$orders->leftJoinBy($users, 'user_id', 'id');
+```
+
+Uses the strict key rules and pair shape of `joinBy()`. Every unmatched left row produces one pair with `right` set to null. This includes missing and null keys. If a custom selector can match a literal null row on the right, wrap the right rows first to distinguish that case.
+
+### semiJoinBy / antiJoinBy
+
+```php
+$orders->semiJoinBy($users, 'user_id', 'id'); // orders with a matching user
+$orders->antiJoinBy($users, 'user_id', 'id'); // orders without one
+```
+
+Keep matching or unmatched left rows with their original keys and order. Duplicate right keys never multiply the output. Only right keys are indexed. Like `joinBy()`, all variants accept callbacks or paths and default the right selector to the left selector.
 
 ### crossJoin()
 

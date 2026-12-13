@@ -10,6 +10,7 @@
 - [Objects, ArrayAccess and nested collections](#objects-arrayaccess-and-nested-collections)
 - [Keys containing dots](#keys-containing-dots)
 - [Literal Path objects](#literal-path-objects)
+- [Building and parsing paths](#building-and-parsing-paths)
 - [Argument forms](#argument-forms)
 - [Missing and null values](#missing-and-null-values)
 - [Changes in place and copies](#changes-in-place-and-copies)
@@ -187,21 +188,46 @@ $rows->sortBy($path);
 $rows->groupBy($path);
 ```
 
-String paths keep their existing syntax and behavior. Use strings for wildcard queries such as `users.*.email`. Use a `Path` when you have literal keys or want to pass a single field to `sortBy()` or `groupBy()`.
+String paths keep their existing syntax and behavior. Use `Path::of()` for literal keys and `Path::parse()` for reusable queries such as `users.*.email`. Both forms represent a single path in `sortBy()` and `groupBy()`.
 
 `$path->segments()` returns the keys as a list. `Path::of()` with no arguments addresses the root. Writing to the collection root through that path requires an array, and forgetting the root clears the collection.
 
 ---
 
+## Building and parsing paths
+
+The builders below are new in **2.0.1** (unreleased). Literal paths created with `Path::of()` are available in **2.0.0**.
+
+```php
+use Collection\Path;
+
+$users = Path::of('users');
+$emails = $users->wildcard('id')->key('email');
+$data->get($emails); // users.*[id].email
+
+$all = Path::of()->recursive()->key('email'); // **.email
+$hosts = Path::parse('servers.*')->append(Path::of('example.com', 'ip'));
+$data->get($hosts);
+
+$path = Path::parse('users/#[id]/email', wildcard: '#', delimiter: '/');
+$data->get($path); // the parsed selectors work with any collection delimiter
+```
+
+`of()` and `key()` always treat input as literal, including dots, `*` and numeric keys. `parse()` uses the same grammar as string paths. A parsed query explicitly selects the nested path even if the collection has an exact top-level key with the same spelling. `parse('\@')` addresses the root.
+
+Each builder returns a new path. `wildcard()` preserves child keys. Pass a path string, integer or another `Path` to index matches by a field. For a literal dotted field use `wildcard(Path::of('meta.id'))`. `recursive()` adds recursive descent. `append()` concatenates two paths. `isLiteral()` indicates whether every segment is a plain key. `segments()` preserves the keys of a literal path. Selector entries in a query are internal representations.
+
+Pass a `Path` directly to reads, writes, `where`, `pluck`, `mapPath`, single-path `cast`, or as a source in `remap`. Use strings for array keys in mapping definitions.
+
 ## Argument forms
 
 | Method family | String argument | Array argument | `Path` argument |
 |---|---|---|---|
-| `get`, `set`, `put`, `pull`, `getOrPut`, `collect`, `keys`, `count` | One path, with exact top-level key precedence | — | One literal path |
-| `matchPaths` | One path or wildcard query | The literal segments of one path | One literal path |
-| `has`, `hasAny`, `forget`, `only`, `except` | One path | Several paths | One literal path |
+| `get`, `getOrFail`, `set`, `put`, `pull`, `getOrPut`, `collect`, `keys`, `count` | One path, with exact top-level key precedence | — | One explicit path |
+| `matchPaths` | One path or wildcard query | The literal segments of one path | One explicit path |
+| `has`, `hasAny`, `forget`, `only`, `except` | One path | Several paths | One explicit path |
 | `select` | One path inside an item | Several paths | Pass in the array of paths |
-| `pluck`, `sum`, `value`, `find`, `mapPath` | One path inside an item | The literal segments of one path | One literal path |
+| `pluck`, `sum`, `value`, `find`, `mapPath`, `wherePresent`, `whereMissing`, `keyByOrFail` | One path inside an item | The literal segments of one path | One explicit path |
 | `sortBy`, `sortByDesc` | One sort path | Several sort criteria | One literal sort path |
 | `groupBy` | One group path | Several grouping levels | One literal group path |
 
@@ -212,7 +238,7 @@ String paths keep their existing syntax and behavior. Use strings for wildcard q
 - `get()` and `value()` return a stored `null`. They evaluate the default only if there is no match. `value()` checks items in order and returns the first existing match.
 - `has()` counts a stored `null` as present. `isset($c[$path])` checks whether `get($path)` returns a non-null result.
 - `get('items.*.email')` preserves the keys of matches, including matches with a `null` email. It skips children with a missing email. A trailing `*` on an empty container returns an empty array, and `has()` reports no matches there.
-- `pluck()` and `whereNull()` treat missing item paths as `null`. Use presence checks when the difference matters.
+- `pluck()` and `whereNull()` treat missing item paths as `null`. Use `wherePresent()` and `whereMissing()` to separate the two cases. `getOrFail()` throws if there is no concrete match.
 - `get()`, `get(null)` and `get('\@')` read the collection root. `get('')` reads the empty-string key.
 
 ## Changes in place and copies
@@ -254,11 +280,11 @@ unset($c['user.name']);     // forget('user.name')
 
 Anywhere a method takes a key, field or "by" argument:
 
-- reading/writing: `get`, `matchPaths`, `set`, `put`, `has`, `hasAny`, `forget`, `pull`, `getOrPut`, `count`, `keys`, `collect`, `only`, `except`
+- reading/writing: `get`, `getOrFail`, `matchPaths`, `set`, `put`, `has`, `hasAny`, `forget`, `pull`, `getOrPut`, `count`, `keys`, `collect`, `only`, `except`
 - per item: `where*`, `filter`, `reject`, `contains`, `every`, `firstWhere`, `sole`, `partition`, `pluck`, `select`, `value`, `find`, `mapPath`, `evolve`, `chunkBy`
 - reshaping: [`rename`, `remap`, `remapStrict`, `cast`](reshaping.md)
 - combining: [`joinBy`](combining.md#joinby)
-- grouping/sorting: `groupBy`, `keyBy`, `countBy`, `sortBy`, `unique`, `duplicates`
+- grouping/sorting: `groupBy`, `keyBy`, `keyByOrFail`, `countBy`, `sortBy`, `unique`, `duplicates`
 - aggregates: `sum`, `avg`, `min`, `max`, `minBy`, `maxBy`, `median`, `mode`, `standardDeviation`, `percentage`
 - higher-order messages: `$users->sum->{'stats.score'}`
 
@@ -266,4 +292,6 @@ Anywhere a method takes a key, field or "by" argument:
 
 ## Performance
 
-Plain paths over arrays (`user.age`, `users.*.name`) take a fast route that reads values with native array access in a single loop. On 100 000 items `where('user.age', '>=', 18)`, `pluck('user.name')`, `groupBy()` and `sum()` run within about 1.5–2.5× of a hand-written `foreach`, and `sortBy('user.age')` is several times faster than a hand-written `uasort()`. Objects and `**` use the full engine.
+Plain paths over arrays use native array access. Recursive descent (`**`) visits nodes incrementally and collects matches in traversal order. Repeated object and array references on the current branch stop descent. A shared subtree can still match under different parents.
+
+Run `composer bench` from a source checkout, or `php benchmarks/collections.php 20000 7` to set the row count and number of timed runs. The [benchmark](../benchmarks/collections.php) reports the first call, median time and peak additional PHP memory per operation. First calls share the same process and path cache. Membership cases include index construction and compare misses and early matches against a linear scan. Results depend on input distribution and PHP configuration.

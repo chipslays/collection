@@ -4,7 +4,7 @@
 
 All path arguments support [dot-notation and wildcards](paths.md).
 
-- Reading: [get](#get) · [matchPaths](#matchpaths) · [collect](#collect) · [all / toArray](#all--toarray) · [keys](#keys) · [values](#values) · [count](#count)
+- Reading: [get](#get) · [getOrFail](#getorfail) · [getMany](#getmany) · [redact](#redact) · [diffPaths](#diffpaths) · [matchPaths](#matchpaths) · [collect](#collect) · [all / toArray](#all--toarray) · [keys](#keys) · [values](#values) · [count](#count)
 - Checking: [has](#has) · [hasAny](#hasany) · [hasAll / hasKey](#hasall--haskey) · [isEmpty / isNotEmpty](#isempty--isnotempty) · [isList / isAssoc](#islist--isassoc)
 - Writing (in place): [set / put](#set--put) · [getOrPut](#getorput) · [forget / remove](#forget--remove) · [pull](#pull) · [push / add](#push--add) · [prepend / unshift](#prepend--unshift) · [pop / shift](#pop--shift) · [splice](#splice) · [transform](#transform) · [clear](#clear)
 - Copying: [insert](#insert) · [copy](#copy)
@@ -27,6 +27,48 @@ $c->get('user.name');
 $c->get('users.*.email');
 $c->get('user.avatar', fn() => gravatar($email));
 ```
+
+### getOrFail()
+
+`getOrFail(string|int|Path $path): mixed` follows the same exact-key precedence as `get()` and throws `Collection\Exceptions\ItemNotFoundException` if no concrete path matches. An explicit `null` counts as a match.
+
+```php
+$c = collection(['items' => [], 'cursor' => null]);
+$c->getOrFail('cursor');  // null
+$c->getOrFail('items');   // []
+$c->getOrFail('items.*'); // throws
+```
+
+### getMany()
+
+Read several paths into a flat array. String keys in the request are aliases. Entries with integer keys use the path itself as the output key. Duplicate output keys throw `InvalidArgumentException`. Missing values use the optional second argument, with closures evaluated once per missing field.
+
+```php
+$config->getMany(['app.name', 'host' => 'database.host'], 'unknown');
+// ['app.name' => 'Demo', 'host' => 'localhost']
+```
+
+### redact()
+
+```php
+$masked = $payload->redact(['**.password', 'users.*.token'], '***');
+```
+
+Return a copy with existing matches replaced, including nulls. The default replacement is `[REDACTED]`. Missing fields are left alone. Root replacement is rejected. Strings follow exact top-level key precedence. Use `Path::parse('**.password')` to force recursion. Choose a replacement compatible with typed properties. Only the supplied paths are masked.
+
+### diffPaths()
+
+```php
+$changes = collection(['user' => ['name' => 'Ada'], 'old' => null])
+    ->diffPaths(['user' => ['name' => 'Zoe'], 'active' => true]);
+// [
+//     'added' => ['active' => true],
+//     'removed' => ['old' => null],
+//     'changed' => ['user.name' => ['old' => 'Ada', 'new' => 'Zoe']],
+// ]
+```
+
+Compare leaves strictly by concrete path. Arrays and collections are traversed by key, including list indexes. Empty arrays are leaves. Other objects compare by identity. A scalar changing to a non-empty branch appears as a removal and additions. Cycles throw `InvalidArgumentException`.
 
 ### matchPaths()
 

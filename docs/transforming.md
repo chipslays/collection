@@ -4,7 +4,7 @@
 
 Mapping and reshaping methods return a new collection. Callbacks generally receive `($value, $key)`. Keys are preserved unless stated otherwise.
 
-- Mapping: [map](#map) · [mapWithKeys](#mapwithkeys) · [mapToDictionary / mapToGroups](#maptodictionary--maptogroups) · [mapKeys](#mapkeys) · [mapSpread](#mapspread) · [mapInto](#mapinto) · [flatMap](#flatmap) · [filterMap](#filtermap)
+- Mapping: [map](#map) · [mapWithKeys](#mapwithkeys) · [mapToDictionary / mapToGroups](#maptodictionary--maptogroups) · [mapKeys](#mapkeys) · [mapKeysRecursive](#mapkeysrecursive) · [mapSpread](#mapspread) · [mapInto](#mapinto) · [flatMap](#flatmap) · [filterMap](#filtermap)
 - Paths inside items: [mapPath](#mappath) · [evolve](#evolve) · [pluck](#pluck) · [select](#select) · [only / except](#only--except)
 - Reshaping: [flatten](#flatten) · [collapse / collapseWithKeys](#collapse--collapsewithkeys) · [dot / undot](#dot--undot) · [flip](#flip) · [reverse](#reverse) · [transpose](#transpose) · [toTree](#totree)
 - Folding: [reduce](#reduce) · [reduceWithKeys](#reducewithkeys) · [reduceInto](#reduceinto) · [reduceSpread](#reducespread) · [scan](#scan)
@@ -42,6 +42,14 @@ $users->mapToGroups(fn($u) => [$u['dept'] => $u['name']]);      // groups are co
 ### mapKeys()
 
 Change only the keys: `$c->mapKeys(fn($key, $value) => strtolower($key))`.
+
+### mapKeysRecursive()
+
+```php
+$data->mapKeysRecursive(fn ($key) => is_string($key) ? strtolower($key) : $key);
+```
+
+Like `mapKeys()`, the callback receives the original key and value. It runs at every level of arrays and nested collections. Other objects are left intact. The last mapped key wins on collision. Cyclic inputs throw `InvalidArgumentException`.
 
 ### mapSpread()
 

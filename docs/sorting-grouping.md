@@ -5,7 +5,7 @@
 Sorting returns a new collection and preserves keys. `$options` accepts the native `SORT_*` flags (`SORT_NUMERIC`, `SORT_STRING`, `SORT_NATURAL`, `SORT_FLAG_CASE`, `SORT_LOCALE_STRING`).
 
 - Sorting: [sort](#sort) · [sortDesc](#sortdesc) · [sortBy](#sortby) · [sortByDesc](#sortbydesc) · [sortKeys / sortKeysDesc](#sortkeys--sortkeysdesc) · [sortKeysUsing / ksort](#sortkeysusing--ksort)
-- Grouping: [groupBy](#groupby) · [keyBy / mapBy](#keyby--mapby) · [countBy](#countby) · [partition](#partition)
+- Grouping: [groupBy](#groupby) · [keyBy / mapBy](#keyby--mapby) · [keyByOrFail](#keybyorfail) · [pivot](#pivot) · [countBy](#countby) · [partition](#partition)
 
 ---
 
@@ -104,6 +104,20 @@ Key items by a path or callback; later items win on duplicates. `mapBy()` is an 
 $byId = $users->keyBy('id');
 $byEmail = $users->keyBy(fn($u) => strtolower($u['email']));
 ```
+
+### keyByOrFail()
+
+`$users->keyByOrFail('id')` accepts a path or a callback. Every key must be an integer or string. Missing, null, invalid or duplicate keys throw `InvalidArgumentException`. Duplicate errors include both original row keys. PHP array keys determine uniqueness, so `7` and `'7'` collide while `'07'` stays distinct.
+
+### pivot()
+
+```php
+$sales->pivot('country', 'month'); // count records
+$sales->pivot('country', 'month', 'total'); // sum totals
+$sales->pivot('country', 'month', 'total', fn ($cell) => $cell->avg());
+```
+
+The result is a collection of associative arrays, keyed by row and then column. Only observed cells appear. Row, column and value selectors accept paths or callbacks. Keys follow `keyBy()` normalization. A custom aggregate receives a collection of the cell's values, or its entire records when the value selector is null.
 
 ### countBy()
 
