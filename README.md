@@ -12,7 +12,13 @@
   <a href="LICENSE.md"><img src="https://img.shields.io/packagist/l/collection/collection" alt="License"></a>
 </p>
 
-**[Documentation](https://chipslays.github.io/collection/)** · [Quickstart](https://chipslays.github.io/collection/getting-started.html) · [Methods A–Z](https://chipslays.github.io/collection/methods.html) · [Cookbook](https://chipslays.github.io/collection/cookbook.html) · [What's new in 2.1.0](https://chipslays.github.io/collection/whats-new.html)
+**[Documentation](https://chipslays.github.io/collection/)** · [Quickstart](https://chipslays.github.io/collection/getting-started.html) · [Cookbook](https://chipslays.github.io/collection/cookbook.html) · [What's new in 2.1.0](https://chipslays.github.io/collection/whats-new.html)
+
+## [All methods →](https://chipslays.github.io/collection/methods.html)
+
+Browse the full index or jump to a letter. Select a method to see its signature, examples and results.
+
+[Magic](https://chipslays.github.io/collection/methods.html#magic) · [A](https://chipslays.github.io/collection/methods.html#a) · [B](https://chipslays.github.io/collection/methods.html#b) · [C](https://chipslays.github.io/collection/methods.html#c) · [D](https://chipslays.github.io/collection/methods.html#d) · [E](https://chipslays.github.io/collection/methods.html#e) · [F](https://chipslays.github.io/collection/methods.html#f) · [G](https://chipslays.github.io/collection/methods.html#g) · [H](https://chipslays.github.io/collection/methods.html#h) · [I](https://chipslays.github.io/collection/methods.html#i) · [J](https://chipslays.github.io/collection/methods.html#j) · [K](https://chipslays.github.io/collection/methods.html#k) · [L](https://chipslays.github.io/collection/methods.html#l) · [M](https://chipslays.github.io/collection/methods.html#m) · [N](https://chipslays.github.io/collection/methods.html#n) · [O](https://chipslays.github.io/collection/methods.html#o) · [P](https://chipslays.github.io/collection/methods.html#p) · [R](https://chipslays.github.io/collection/methods.html#r) · [S](https://chipslays.github.io/collection/methods.html#s) · [T](https://chipslays.github.io/collection/methods.html#t) · [U](https://chipslays.github.io/collection/methods.html#u) · [V](https://chipslays.github.io/collection/methods.html#v) · [W](https://chipslays.github.io/collection/methods.html#w) · [Z](https://chipslays.github.io/collection/methods.html#z)
 
 ## Install
 
