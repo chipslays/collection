@@ -18,6 +18,21 @@ use Collection\Path;
  */
 final class RowOperations extends Collection
 {
+    public static function compactValue(mixed $value): mixed
+    {
+        return self::compactNestedValue($value);
+    }
+
+    public static function fillDefaults(mixed $value, mixed $defaults): mixed
+    {
+        return self::fillNestedDefaults($value, $defaults);
+    }
+
+    public static function expansion(Collection $context, string|int|array|Path $path, bool $preserveEmpty): Closure
+    {
+        return $context->compileExpansion($path, $preserveEmpty);
+    }
+
     public static function callback(callable $callback): callable
     {
         return parent::adaptCallback($callback);

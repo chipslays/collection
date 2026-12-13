@@ -108,6 +108,55 @@ final class LazyCollection implements Countable, IteratorAggregate, JsonSerializ
         return $this->derive(new ReplayBuffer($this->getIterator()));
     }
 
+    /** @return self<TKey, TValue> */
+    public function compact(): self
+    {
+        return $this->filter(static fn ($value) => $value !== null);
+    }
+
+    /** @return self<TKey, mixed> */
+    public function compactRecursive(): self
+    {
+        return $this->compact()->map(RowOperations::compactValue(...));
+    }
+
+    /** @return self<array-key, mixed> */
+    public function defaults(iterable $defaults): self
+    {
+        return $this->withDefaults($defaults, false);
+    }
+
+    /** @return self<array-key, mixed> */
+    public function defaultsRecursive(iterable $defaults): self
+    {
+        return $this->withDefaults($defaults, true);
+    }
+
+    private function withDefaults(iterable $defaults, bool $recursive): self
+    {
+        $snapshot = null;
+
+        return $this->derive(function () use ($defaults, $recursive, &$snapshot) {
+            $snapshot ??= is_array($defaults) ? $defaults : iterator_to_array($defaults);
+            $pending = $snapshot;
+            foreach ($this as $key => $value) {
+                if ($recursive && isset($snapshot[$key])) {
+                    $value = RowOperations::fillDefaults($value, $snapshot[$key]);
+                }
+                unset($pending[$key]);
+                yield $key => $value;
+            }
+
+            yield from $pending;
+        });
+    }
+
+    /** @return self<int, mixed> */
+    public function expand(string|int|array|Path $path, bool $preserveEmpty = false): self
+    {
+        return $this->flatMap(RowOperations::expansion($this->context, $path, $preserveEmpty));
+    }
+
     /**
      * @template U
      *
