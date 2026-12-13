@@ -3,8 +3,8 @@ layout: home
 title: Collections for PHP
 hero:
   name: Collection
-  text: PHP data, shaped your way.
-  tagline: Follow a field through nested objects, reshape an API response or read a million rows one at a time.
+  text: Query, transform and stream data in PHP.
+  tagline: A fluent API for arrays, objects and iterables. Access nested fields with dot notation and wildcards, or process large datasets one item at a time.
   actions:
     - theme: brand
       text: Get started
