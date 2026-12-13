@@ -35,10 +35,10 @@ try {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       }
       if (path === './') {
-        await page.getByRole('button', { name: 'By position' }).click()
-        await page.locator('.expression').getByText('*', { exact: true }).waitFor()
-        await page.getByRole('button', { name: 'By ID' }).click()
-        await page.locator('.expression').getByText('*[id]', { exact: true }).waitFor()
+        const hero = page.locator('.VPHero')
+        const title = await hero.locator('.name').boundingBox()
+        assert.ok(Math.abs(title.x + title.width / 2 - width / 2) < 12, 'Hero title is off-center')
+        await hero.getByRole('link', { name: 'Explore methods' }).waitFor()
         await page.locator('.vp-code-group label').filter({ hasText: 'CSV' }).click()
         await page.locator('.vp-code-group .active').getByText('strict_int', { exact: false }).first().waitFor()
       }
