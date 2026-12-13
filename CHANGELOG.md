@@ -12,6 +12,7 @@ Stream large inputs with `LazyCollection`, build reusable paths and reshape nest
 
 ### Added
 
+- A searchable documentation site, a complete method index and tested PHP examples for guides and recipes.
 - `LazyCollection`, `Collection::lazy()` and replayable streams with `remember()`.
 - `LazyCollection::lines()` and `csv()` read paths, streams and stream factories on demand. Configure encodings, line numbers, headers, quoting, size limits and column mismatch handling.
 - `compact()` and `compactRecursive()` remove only nulls and preserve keys.
@@ -38,7 +39,7 @@ Stream large inputs with `LazyCollection`, build reusable paths and reshape nest
 
 ## [2.0.0](https://github.com/chipslays/collection/tree/2.0.0) — 2026-12-12
 
-[Documentation](https://github.com/chipslays/collection/tree/2.0.0/docs) · [Changes since 1.0.0](https://github.com/chipslays/collection/compare/1.0.0...2.0.0)
+[Changes since 1.0.0](https://github.com/chipslays/collection/compare/1.0.0...2.0.0)
 
 ### Added
 
