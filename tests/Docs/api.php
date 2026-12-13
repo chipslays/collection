@@ -3,7 +3,14 @@
 declare(strict_types=1);
 
 $symbol = static function (ReflectionFunctionAbstract $m): string {
-    $type = static fn ($t) => str_replace('Collection\\', '', (string) $t);
+    // PHP 8.5 resolves self to the declaring class, including inside union types.
+    $type = static fn (ReflectionType $t) => preg_replace_callback(
+        '/[\w\\\\]+/',
+        static fn (array $part) => $m instanceof ReflectionMethod && $part[0] === $m->class
+            ? 'self'
+            : preg_replace('/^Collection\\\\/', '', $part[0]),
+        (string) $t,
+    );
     $args = [];
     foreach ($m->getParameters() as $p) {
         $args[] = ($p->hasType() ? $type($p->getType()).' ' : '')
