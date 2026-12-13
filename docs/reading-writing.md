@@ -1,310 +1,93 @@
-# Reading, Writing & Converting
+# Read, update and export data
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Methods](methods.md) · [Run examples](getting-started.md#running-examples)
 
-All path arguments support [dot-notation and wildcards](paths.md).
-
-- Reading: [get](#get) · [getOrFail](#getorfail) · [getMany](#getmany) · [redact](#redact) · [diffPaths](#diffpaths) · [matchPaths](#matchpaths) · [collect](#collect) · [all / toArray](#all--toarray) · [keys](#keys) · [values](#values) · [count](#count)
-- Checking: [has](#has) · [hasAny](#hasany) · [hasAll / hasKey](#hasall--haskey) · [isEmpty / isNotEmpty](#isempty--isnotempty) · [isList / isAssoc](#islist--isassoc)
-- Writing (in place): [set / put](#set--put) · [getOrPut](#getorput) · [forget / remove](#forget--remove) · [pull](#pull) · [push / add](#push--add) · [prepend / unshift](#prepend--unshift) · [pop / shift](#pop--shift) · [splice](#splice) · [transform](#transform) · [clear](#clear)
-- Copying: [insert](#insert) · [copy](#copy)
-- Converting: [toJson / toPrettyJson](#tojson--toprettyjson) · [jsonSerialize](#jsonserialize) · [string cast](#string-cast) · [toBase](#tobase) · [iteration](#iteration)
-
----
+A collection can represent one document or a list of rows. Ask about the document with `get` and about each row with `pluck`. See [reading](reference/reading.md), [writing](reference/writing.md) and [conversion](reference/strings.md).
 
 ## Reading
 
-### get()
-
 ```php
-get(string|int|Path|null $path = null, mixed $default = null): mixed
+$body = '{"users":[{"id":7,"profile":{"name":"Ada"}}]}';
+return Collection::fromJson($body)->get('users.*[id].profile.name');
+// => [7 => 'Ada']
 ```
 
-Value at a path, or `$default`. A `Closure` default is only called when the path is missing. Without a path returns all items.
+Use `getMany` to project several named paths in one call. A closure fallback is useful when computing a default would be expensive.
 
 ```php
-$c->get('user.name');
-$c->get('users.*.email');
-$c->get('user.avatar', fn() => gravatar($email));
+return collection(['id' => 7])->getMany(['id', 'email'], 'unknown');
+// => ['id' => 7, 'email' => 'unknown']
 ```
 
-### getOrFail()
-
-`getOrFail(string|int|Path $path): mixed` follows the same exact-key precedence as `get()` and throws `Collection\Exceptions\ItemNotFoundException` if no concrete path matches. An explicit `null` counts as a match.
-
-```php
-$c = collection(['items' => [], 'cursor' => null]);
-$c->getOrFail('cursor');  // null
-$c->getOrFail('items');   // []
-$c->getOrFail('items.*'); // throws
-```
-
-### getMany()
-
-Read several paths into a flat array. String keys in the request are aliases. Entries with integer keys use the path itself as the output key. Duplicate output keys throw `InvalidArgumentException`. Missing values use the optional second argument, with closures evaluated once per missing field.
-
-```php
-$config->getMany(['app.name', 'host' => 'database.host'], 'unknown');
-// ['app.name' => 'Demo', 'host' => 'localhost']
-```
-
-### redact()
-
-```php
-$masked = $payload->redact(['**.password', 'users.*.token'], '***');
-```
-
-Return a copy with existing matches replaced, including nulls. The default replacement is `[REDACTED]`. Missing fields are left alone. Root replacement is rejected. Strings follow exact top-level key precedence. Use `Path::parse('**.password')` to force recursion. Choose a replacement compatible with typed properties. Only the supplied paths are masked.
-
-### diffPaths()
-
-```php
-$changes = collection(['user' => ['name' => 'Ada'], 'old' => null])
-    ->diffPaths(['user' => ['name' => 'Zoe'], 'active' => true]);
-// [
-//     'added' => ['active' => true],
-//     'removed' => ['old' => null],
-//     'changed' => ['user.name' => ['old' => 'Ada', 'new' => 'Zoe']],
-// ]
-```
-
-Compare leaves strictly by concrete path. Arrays and collections are traversed by key, including list indexes. Empty arrays are leaves. Other objects compare by identity. A scalar changing to a non-empty branch appears as a removal and additions. Cycles throw `InvalidArgumentException`.
-
-### matchPaths()
-
-```php
-matchPaths(string|int|array|Path $path): static
-```
-
-Returns concrete `Path` and value pairs for a path or wildcard query. See [matching concrete paths](paths.md#matching-concrete-paths) for the result shape and an example.
-
-### collect()
-
-```php
-collect(string|int|Path|null $path = null, mixed $default = null): static
-```
-
-The value at a path as a new collection.
-
-```php
-$c->collect('orders')->where('status', 'paid')->sum('total');
-```
-
-### all / toArray
-
-`all()` returns the underlying array unchanged. `toArray()` also converts nested collections (and any `Arrayable`) to arrays, recursively.
-
-### keys()
-
-```php
-keys(string|int|Path|null $path = null): static
-```
-
-```php
-$c->keys()->all();        // ['user', 'meta']
-$c->keys('user')->all();  // ['name', 'age']
-```
-
-### values()
-
-A new collection with keys `0..n-1`.
-
-### count()
-
-```php
-count(string|int|Path|null $path = null): int
-```
-
-Number of items, or of the value at a path (a scalar counts as 1, missing or `null` as 0).
-
-```php
-$c->count('users');
-count($c);          // Countable
-```
-
----
+<a id="iteration" name="iteration"></a>
 
 ## Checking
 
-### has()
-
-```php
-has(string|int|array|Path $key, string|int|Path ...$more): bool
-```
-
-`true` when **all** paths exist. A key holding `null` exists - use `isset($c['path'])` to require a non-null value.
-
-```php
-$c->has('user.email');
-$c->has('id', 'email');
-$c->has(['id', 'email']);
-$c->has('users.*.email');   // at least one user has it
-```
-
-### hasAny()
-
-`true` when at least one path exists: `hasAny('email', 'phone')`, `hasAny(['email', 'phone'])`.
-
-### hasAll / hasKey
-
-Aliases for `has()`.
-
-### isEmpty / isNotEmpty
-
-### isList / isAssoc
-
-Whether keys are `0..n-1` in order (`array_is_list()`), or not.
-
----
+`has` checks existence, including null values. `isset` tests for a non-null result. Use `hasAny` for alternatives and `hasAll` for mandatory keys. A required read with `getOrFail` raises an exception instead of inventing a value.
 
 ## Writing (in place)
 
-### set / put
-
 ```php
-set(string|int|Path $path, mixed $value = null, bool $overwrite = true): static
-put(string|int|Path $key, mixed $value): static
+$c = collection(['token' => 1]);
+$token = $c->pull('token');
+return [$token, $c->all()];
+// => [1, []]
 ```
 
-Creates missing levels. Wildcards write to every match. With `overwrite: false` only missing paths are filled (handy for defaults).
-
-```php
-$c->set('user.address.city', 'Berlin');
-$c->set('users.*.active', true);
-$c->set('settings.theme', 'light', overwrite: false);
-```
-
-### getOrPut()
-
-```php
-getOrPut(string|int|Path $path, mixed $value): mixed
-```
-
-Returns the value if the path exists. For a missing path, it locates the destinations, evaluates `$value` if it is a `Closure`, stores the value and returns it. A wildcard can fill several destinations with the same value. If there is no writable destination, it throws `ItemNotFoundException` before calling the closure.
-
-```php
-$token = $c->getOrPut('cache.token', fn() => bin2hex(random_bytes(16)));
-```
-
-### forget / remove
-
-```php
-forget(mixed $keys, string|int|Path ...$more): static
-```
-
-```php
-$c->forget('user.password');
-$c->forget('users.*.password', 'meta');
-$c->forget(['a', 'b']);
-```
-
-### pull()
-
-```php
-pull(string|int|Path $path, mixed $default = null): mixed
-```
-
-Returns the value and removes it.
-
-### push / add
-
-```php
-$c->push('a', 'b', 'c');
-$c->add('d');
-```
-
-### prepend / unshift
-
-```php
-$c->prepend('first');
-$c->prepend('home', 'key');   // under a key
-$c->unshift('x', 'y');
-```
-
-### pop / shift
-
-```php
-$c->pop();      // last item
-$c->pop(3);     // collection of the last three (last first)
-$c->shift();    // first item
-$c->shift(2);   // collection of the first two
-```
-
-### splice()
-
-```php
-splice(int $offset, ?int $length = null, mixed $replacement = []): static
-```
-
-Removes a portion (optionally replacing it) and returns the removed items.
-
-```php
-$removed = $c->splice(1, 2, ['x']);
-```
-
-### transform()
-
-Like `map()`, but in place: `$c->transform(fn($v, $k) => $v * 2)`.
-
-### clear()
-
-Removes all items.
-
----
+`pull` returns what it removed. Use `forget` to chain updates. `set('profile.name', 'Ada', overwrite: false)` respects an explicit null. To change one nested value through ArrayAccess, assign directly to the whole path, as in `$row['profile.name'] = 'Ada'`.
 
 ## Copying
 
-### insert()
-
 ```php
-insert(int $index, mixed $value): static
+$event = collection(['session' => ['token' => 'abc'], 'id' => 7]);
+return $event->redact(['session.token'])->all();
+// => ['session' => ['token' => '[REDACTED]'], 'id' => 7]
 ```
 
-A new, re-indexed collection with `$value` at `$index` (negative counts from the end).
-
-### copy()
-
-A copy whose nested collections are copied too (other objects are shared).
-
----
+`copy` copies nested collections too. Other objects remain shared. If a callback edits a shared object, both collections can observe it. Use path-based transformations to clone along the write path.
 
 ## Converting
 
-### toJson / toPrettyJson
-
 ```php
-toJson(int $flags = 0, int $depth = 512): string
-toPrettyJson(int $flags = 0, int $depth = 512): string
+$users = collection([7 => ['id' => 7, 'token' => 'private']]);
+return $users->select(['id'])->values()->toJson();
+// => '[{"id":7}]'
 ```
 
-`$flags` and `$depth` go to `json_encode()`; `JSON_THROW_ON_ERROR` is always on.
+`all` exposes the stored items. `toArray` converts nested arrayable values. `toJson` and `toPrettyJson` accept encoding flags and a maximum depth. Invalid data can throw `JsonException`. For string output, HTML escaping and JSON serialization serve different purposes.
 
-```php
-$c->toJson(JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-```
 
-### jsonSerialize
+## Quick reference
 
-`json_encode($collection)` works; nested `JsonSerializable` and `Arrayable` values are converted.
-
-### string cast
-
-`(string) $c` returns JSON. Call `escapeWhenCastingToString()` to HTML-escape it (useful in templates).
-
-### toBase
-
-Returns a plain `Collection` from any subclass.
-
-### iteration
-
-```php
-foreach ($c as $key => $value) { ... }
-```
-
-`getIterator()` exposes the underlying iterator for traversal. `getCachingIterator()` wraps it in an SPL `CachingIterator` and accepts that class's flags.
-
-```php
-$iterator = $c->getCachingIterator(CachingIterator::FULL_CACHE);
-foreach ($iterator as $key => $value) { ... }
-$cache = $iterator->getCache();
-```
+- <a id="get" name="get"></a>[get()](reference/reading.md#get)
+- <a id="getorfail" name="getorfail"></a>[getOrFail()](reference/reading.md#getorfail)
+- <a id="getmany" name="getmany"></a>[getMany()](reference/reading.md#getmany)
+- <a id="redact" name="redact"></a>[redact()](reference/cleaning.md#redact)
+- <a id="diffpaths" name="diffpaths"></a>[diffPaths()](reference/cleaning.md#diffpaths)
+- <a id="matchpaths" name="matchpaths"></a>[matchPaths()](reference/reading.md#matchpaths)
+- <a id="collect" name="collect"></a>[collect()](reference/creation.md#collect)
+- <a id="all--toarray" name="all--toarray"></a>[all()](reference/reading.md#all) · [toArray()](reference/strings.md#toarray)
+- <a id="keys" name="keys"></a>[keys()](reference/reading.md#keys)
+- <a id="values" name="values"></a>[values()](reference/reading.md#values)
+- <a id="count" name="count"></a>[count()](reference/reading.md#count)
+- <a id="has" name="has"></a>[has()](reference/reading.md#has)
+- <a id="hasany" name="hasany"></a>[hasAny()](reference/reading.md#hasany)
+- <a id="hasall--haskey" name="hasall--haskey"></a>[hasAll()](reference/reading.md#hasall) · [hasKey()](reference/reading.md#haskey)
+- <a id="isempty--isnotempty" name="isempty--isnotempty"></a>[isEmpty()](reference/reading.md#isempty) · [isNotEmpty()](reference/reading.md#isnotempty)
+- <a id="islist--isassoc" name="islist--isassoc"></a>[isList()](reference/reading.md#islist) · [isAssoc()](reference/reading.md#isassoc)
+- <a id="set--put" name="set--put"></a>[set()](reference/writing.md#set) · [put()](reference/writing.md#put)
+- <a id="getorput" name="getorput"></a>[getOrPut()](reference/writing.md#getorput)
+- <a id="forget--remove" name="forget--remove"></a>[forget()](reference/writing.md#forget) · [remove()](reference/writing.md#remove)
+- <a id="pull" name="pull"></a>[pull()](reference/writing.md#pull)
+- <a id="push--add" name="push--add"></a>[push()](reference/writing.md#push) · [add()](reference/writing.md#add)
+- <a id="prepend--unshift" name="prepend--unshift"></a>[prepend()](reference/writing.md#prepend) · [unshift()](reference/writing.md#unshift)
+- <a id="pop--shift" name="pop--shift"></a>[pop()](reference/writing.md#pop) · [shift()](reference/writing.md#shift)
+- <a id="splice" name="splice"></a>[splice()](reference/writing.md#splice)
+- <a id="transform" name="transform"></a>[transform()](reference/writing.md#transform)
+- <a id="clear" name="clear"></a>[clear()](reference/writing.md#clear)
+- <a id="insert" name="insert"></a>[insert()](reference/writing.md#insert)
+- <a id="copy" name="copy"></a>[copy()](reference/writing.md#copy)
+- <a id="tojson--toprettyjson" name="tojson--toprettyjson"></a>[toJson()](reference/strings.md#tojson) · [toPrettyJson()](reference/strings.md#toprettyjson)
+- <a id="jsonserialize" name="jsonserialize"></a>[jsonSerialize()](reference/strings.md#jsonserialize)
+- <a id="string-cast" name="string-cast"></a>[cast()](reference/reshaping.md#cast)
+- <a id="tobase" name="tobase"></a>[toBase()](reference/creation.md#tobase)

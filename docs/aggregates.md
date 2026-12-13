@@ -1,99 +1,50 @@
-# Aggregates
+# Summarize records
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Methods](methods.md) · [Run examples](getting-started.md#running-examples)
 
-Every aggregate takes what to aggregate as:
+[Aggregate reference](reference/aggregates.md) · [Reporting recipes](cookbook.md#reporting-and-relationships)
 
-- `null` - the items themselves
-- `'path'` - the value at a [path](paths.md) in each item
-- a callable - `fn($item, $key)`
-
-`avg`, `min`, `max`, `median`, `mode` and `standardDeviation` **ignore `null` values** (and therefore items where the path is missing).
-
-[sum](#sum) · [product](#product) · [avg / average](#avg--average) · [min / max](#min--max) · [minBy / maxBy](#minby--maxby) · [median](#median) · [mode](#mode) · [standardDeviation](#standarddeviation) · [percentage](#percentage)
-
----
-
-### sum()
+## Choose the denominator
 
 ```php
-$orders->sum('total');
-$orders->sum(fn($o) => $o['price'] * $o['qty']);
-$orders->sum('items.0.price');
+return collection([true, true, false])->percentage(fn ($done) => $done, precision: 1) ?? 0;
+// => 66.7
 ```
 
-### product()
+`percentage` counts every row in the denominator and returns null for empty input. Filter out ineligible rows before computing the rate. `avg` ignores nulls. `sum` on an empty set is zero. Keep a missing average distinct from a measured zero.
+
+## Read the winning row
 
 ```php
-$dimensions->product('size');
+return collection([['id' => 1, 'name' => 'Zoe'], ['id' => 2, 'name' => 'Ada']])->maxBy('id');
+// => ['id' => 2, 'name' => 'Ada']
 ```
 
-### avg / average
+`max('id')` returns the largest value. `maxBy('id')` returns the associated row. Use `minBy` for the opposite extreme.
 
-Returns `int`, `float`, or `null` for no values.
+## Describe a distribution
 
 ```php
-$reviews->avg('rating');
+return collection([2, 4, 4, 6])->standardDeviation();
+// => 1.4142135623730951
 ```
 
-### min / max
+`standardDeviation` uses population variance by default. Pass `sample: true` for a sample. Fewer than two non-null observations give null. `median` gives the center after sorting. `mode` returns all values tied for highest frequency.
 
 ```php
-$products->min('price');
-$products->max(fn($p) => $p['price'] * (1 - $p['discount']));
+return collection([2, 4, 4, 6])->mode();
+// => [4]
 ```
 
-### minBy / maxBy
 
-The **whole item** holding the smallest/largest value (the first one on ties):
+## Quick reference
 
-```php
-$cheapest = $products->minBy('price');
-$best     = $players->maxBy('stats.score');
-```
-
-### median()
-
-```php
-median(mixed $key = null, int $flags = SORT_REGULAR): int|float|null
-```
-
-The mean of the two middle values for an even count.
-
-```php
-$scores->median('score');
-```
-
-### mode()
-
-```php
-mode(mixed $key = null): ?array
-```
-
-Returns the most frequent values, or `null` when there are no non-null values. Scalar ties are sorted in ascending order, followed by other ties in their original order. Objects that cannot be serialized, such as closures, are counted by instance. Arrays containing them are counted by their structure and contained values.
-
-```php
-Collection::make([1, 2, 2, 3, 3])->mode();  // [2, 3]
-```
-
-### standardDeviation()
-
-```php
-standardDeviation(mixed $key = null, bool $sample = false): ?float
-```
-
-Population deviation by default; `sample: true` divides by `n - 1`. `null` when fewer than two values.
-
-### percentage()
-
-```php
-percentage(mixed $callback, int $precision = 2, int|RoundingMode $mode = PHP_ROUND_HALF_UP): ?float
-```
-
-Percentage (0–100) of items passing a [where-style](getting-started.md#conditions-where-style-arguments) test; `null` for an empty collection.
-
-```php
-$users->percentage('active');                         // 66.67
-$users->percentage(fn($u) => $u['score'] >= 50, 1);
-$users->percentage('active', 0, PHP_ROUND_HALF_EVEN);
-```
+- <a id="sum" name="sum"></a>[sum()](reference/aggregates.md#sum)
+- <a id="product" name="product"></a>[product()](reference/aggregates.md#product)
+- <a id="avg--average" name="avg--average"></a>[avg()](reference/aggregates.md#avg) · [average()](reference/aggregates.md#average)
+- <a id="min--max" name="min--max"></a>[min()](reference/aggregates.md#min) · [max()](reference/aggregates.md#max)
+- <a id="minby--maxby" name="minby--maxby"></a>[minBy()](reference/aggregates.md#minby) · [maxBy()](reference/aggregates.md#maxby)
+- <a id="median" name="median"></a>[median()](reference/aggregates.md#median)
+- <a id="mode" name="mode"></a>[mode()](reference/aggregates.md#mode)
+- <a id="standarddeviation" name="standarddeviation"></a>[standardDeviation()](reference/aggregates.md#standarddeviation)
+- <a id="percentage" name="percentage"></a>[percentage()](reference/aggregates.md#percentage)

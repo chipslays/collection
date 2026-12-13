@@ -1,117 +1,54 @@
-# Reshaping: rename, remap & cast
+# Rename, remap and cast
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Methods](methods.md) · [Run examples](getting-started.md#running-examples)
 
-Three tools for turning data you received into data you want. All return a **new** collection, support wildcards and recursive descent in [paths](paths.md), and clone objects along write paths.
-
-- [rename](#rename) - rename or move keys
-- [remap](#remap) - build a new structure for every item
-- [remapStrict](#remapstrict) - require source paths when building a new structure
-- [cast](#cast) - convert values to the right types
-
----
+[Reshaping reference](reference/reshaping.md) · [Custom converters](advanced.md#custom-casters)
 
 ## rename()
 
 ```php
-rename(string|int|array $from, string|int|null $to = null): static
-renameStrict(string|int|array $from, string|int|null $to = null): static
+return collection(['name' => 'Ada'])->rename('name', 'profile.name')->all();
+// => ['profile' => ['name' => 'Ada']]
 ```
 
-Renames or moves paths in the collection.
+Use `rename` on the whole document. Map old paths to new ones. Wildcards on the source correspond to targets in order, as in `rename('users.*.mail', 'users.*.email')`. When both parent and child match a recursive move, the child follows its parent. Missing sources are skipped. Conflicting moves and mismatched wildcards fail.
 
-```php
-$c->rename('user.mail', 'user.email');                 // rename, position kept
-$c->rename('user.age', 'meta.age');                    // move to another branch
-$c->rename(['id' => 'uuid', 'mail' => 'email']);       // several at once
-```
-
-Wildcards and `**` in the source map onto the wildcards of the target in order.
-
-```php
-$c->rename('users.*.mail', 'users.*.email');           // in every user
-$c->rename('users.*.mail', 'emails.*');                // collect into a new list
-$c->rename('**.e_mail', '**.email');                   // at any depth
-```
-
-When both a parent and one of its descendants match, the descendant follows the parent to its new path. For example, `rename('**.x', '**.y')` turns `['x' => ['x' => 1]]` into `['y' => ['y' => 1]]`.
-
-`rename()` replaces an occupied destination. Use `renameStrict()` to throw `InvalidArgumentException` if a destination already exists, including a key set to `null`. Both methods skip missing sources and reject conflicting moves or mismatched wildcards.
-
----
+`rename` replaces an occupied destination. `renameStrict` rejects one even when it contains null.
 
 ## remap()
 
 ```php
-remap(array $map): static
+return collection([['id' => 1, 'name' => 'Zoe'], ['id' => 2, 'name' => 'Ada']])->remap(['profile.label' => 'name'])->all();
+// => [['profile' => ['label' => 'Zoe']], ['profile' => ['label' => 'Ada']]]
 ```
 
-Builds a new structure for **every item** from `[target path => source]`. Use it to turn an API response into your own format in one place.
-
-```php
-$users = collection($apiResponse['data'])->remap([
-    'id'           => 'user_id',
-    'name'         => 'profile.full_name',
-    'address.city' => 'addresses.0.city',        // dots in the target create nesting
-    'tags'         => 'roles.*.slug',            // wildcard -> array
-    'label'        => fn($u, $key) => "#{$u['user_id']} {$u['profile']['full_name']}",
-]);
-```
-
-- A **source** is a string path, a `Path` object, a list of literal segments (`['meta', 'a.b']`), or a callback `fn($item, $key)`. A missing source gives `null`.
-- A **target** is taken literally: the delimiter creates nesting, the wildcard has no special meaning.
-- Item keys are preserved; fields come out in the order of the map.
-
-To keep the item and only rename some keys, use [`rename()`](#rename); to keep some fields as they are, use [`select()`](transforming.md#select).
-
----
+Use `remap` per item. The map runs in the opposite direction from `rename`. Target fields point to source paths, literal segment lists or callbacks receiving the row and its key. A missing source becomes null. Dots create nesting in targets. A star in a target is literal.
 
 ## remapStrict()
 
 ```php
-remapStrict(array $map): static
+$rows = collection([['id' => 9, 'display_name' => 'Ada']]);
+return $rows->remapStrict(['user.id' => 'id', 'user.label' => 'display_name'])->all();
+// => [['user' => ['id' => 9, 'label' => 'Ada']]]
 ```
 
-Uses the same mapping as `remap()` and throws `Collection\Exceptions\ItemNotFoundException` on the first missing source. The error includes the source path, the original item key and the target. An explicit `null` value is valid, including a callback result. Wildcard sources require at least one match and keep the usual wildcard result shape.
+Missing source paths throw `ItemNotFoundException`. Present nulls are valid. Overlapping targets such as `profile` and `profile.name` throw `InvalidArgumentException` before mapping. Use distinct targets to avoid order-dependent overwrites.
 
-`remapStrict()` rejects duplicate or overlapping target paths with `InvalidArgumentException` before processing any rows. For example, `x` and `x.y` conflict in either order. Sibling targets `x.y` and `x.z` work together. Use `x\.y` for a literal key containing a dot. Ordinary `remap()` still writes targets in order.
+<a id="chains" name="chains"></a>
 
-```php
-$rows = Collection::make(['u7' => ['profile' => ['name' => 'Alice']]]);
-
-$rows->remapStrict(['phone' => 'profile.phone']);
-// Missing remap source [profile.phone] for item [u7] (target [phone]).
-```
-
----
+<a id="where-casters-come-from" name="where-casters-come-from"></a>
 
 ## cast()
 
 ```php
-cast(string|int|array|Path $casts, mixed $caster = null): static
+$rows = collection([['email' => ' ADA@EXAMPLE.ORG ', 'id' => 7]]);
+return $rows->cast(['email' => ['trim', 'strtolower']])->all();
+// => [['email' => 'ada@example.org', 'id' => 7]]
 ```
 
-Converts values at paths inside **every item**:
-
-```php
-$orders->cast([
-    'id'             => 'int',
-    'total'          => 'float:2',
-    'paid'           => 'bool',
-    'status'         => OrderStatus::class,
-    'created_at'     => 'datetime',
-    'items.*.qty'    => 'int',
-    'customer.email' => ['trim', 'strtolower'],
-]);
-
-$orders->cast('created_at', 'datetime:d.m.Y');   // single path
-```
-
-Missing paths are left untouched. Named casters keep `null` as `null`; callables and `Caster` objects receive it and decide themselves.
+String casters resolve in this order — registered names, built-ins, classes or enums, then global functions. Unknown names throw `InvalidArgumentException`. A chain runs left to right. Missing paths are left untouched. Named casters preserve nulls while callback and Caster implementations can replace them.
 
 ### Built-in casters
-
-`strict_int` and `strict_bool` throw `InvalidArgumentException` for invalid non-null inputs, including whitespace-padded strings. To accept padding explicitly, use a chain such as `['trim', 'strict_int']`.
 
 | Caster | Result |
 |---|---|
@@ -130,74 +67,33 @@ Missing paths are left untouched. Named casters keep `null` as `null`; callables
 | `date` | like `datetime`, time set to midnight |
 | `timestamp` | Unix timestamp (`int`) |
 
-Formats without `!` or `|` get `!` prepended, so `datetime:Y-m-d` gives midnight, not "now". A value that does not match the format throws `InvalidArgumentException`.
-
-### Classes and enums
+### Strict conversion
 
 ```php
-$rows->cast([
-    'status'  => Status::class,           // backed enum: Status::from($value)
-    'status2' => Status::class . ':try',  // Status::tryFrom($value), null when invalid
-    'size'    => Size::class,             // pure enum: case by name, Size::M
-    'at'      => DateTime::class,         // any DateTimeInterface class (Carbon too)
-    'price'   => Money::class,            // any other class: new Money($value)
-]);
+return collection([['qty' => '03']])->cast('qty', 'int')->all();
+// => [['qty' => 3]]
 ```
 
-A value that is already an instance of the class is kept as is.
+Use `strict_int` and `strict_bool` to reject ambiguous input with `InvalidArgumentException`. A string of digits may be a postal code or SKU. Keep it as a string when leading zeroes matter.
+
+<a id="classes-and-enums" name="classes-and-enums"></a>
+
+### Enums and classes
+
+Backed enums use `from`. Append `:try` for `tryFrom`. Pure enum cases resolve by name. Other value classes receive the field in their constructor. An existing instance passes through. Prefer a callback when another field such as currency affects construction.
 
 ### Callbacks
 
-Any callable receives `($value, $item, $key)` - the value, the whole item (before casting) and the item key:
+A callback receives the original value, the complete unconverted item and the source key. Built-ins like `trim` can be passed directly. Keep conversions deterministic if the input may be replayed.
 
-```php
-$orders->cast([
-    'total' => fn($value, $order) => new Money($value, $order['currency']),
-    'slug'  => fn($value, $item, $key) => $value ?? "order-{$key}",
-    'name'  => trim(...),                 // built-ins receive only the value
-    'title' => 'ucfirst',                 // any global function by name
-]);
-```
-
-### Caster objects
-
-For reusable, configurable casters implement `Collection\Contracts\Caster`:
-
-```php
-use Collection\Contracts\Caster;
-
-final class MoneyCast implements Caster
-{
-    public function __construct(private string $currency = 'EUR') {}
-
-    public function cast(mixed $value, mixed $item, string|int $key): mixed
-    {
-        return new Money((int) round($value * 100), $this->currency);
-    }
-}
-
-$orders->cast(['total' => new MoneyCast('USD')]);
-```
+<a id="caster-objects" name="caster-objects"></a>
 
 ### Named casters
 
-Register a caster once and use it by name everywhere. Arguments after `:` are split by `,` and passed after `$key`:
-
 ```php
-Collection::castUsing('money', fn($value, $item, $key, $currency = 'EUR') => new Money($value, $currency));
-Collection::castUsing('usd', new MoneyCast('USD'));
-
-$orders->cast(['total' => 'money:USD', 'tax' => 'money', 'fee' => 'usd']);
+Collection::castUsing('cents', fn ($v) => (int) round($v * 100));
+return collection([['price' => '1.50']])->cast('price', 'cents')->all();
+// => [['price' => 150]]
 ```
 
-### Chains
-
-A list of casters is applied left to right:
-
-```php
-$users->cast(['email' => ['trim', 'strtolower'], 'age' => ['trim', 'int']]);
-```
-
-### Where casters come from
-
-For a string caster the lookup order is: a name registered with `castUsing()` → a built-in caster (lowercase names) → a class or enum → a global function. Anything else throws `InvalidArgumentException`.
+Additional arguments in `money:USD,2` arrive after the row key as strings. For stateful configuration see the [Caster contract](reference/contracts.md#cast).

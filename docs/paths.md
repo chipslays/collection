@@ -1,223 +1,81 @@
-# Paths: Dot-Notation & Wildcards
+# Paths and wildcards
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Methods](methods.md) · [Run examples](getting-started.md#running-examples)
 
-- [Basics](#basics)
-- [Wildcards](#wildcards)
-- [Named wildcards `*[field]`](#named-wildcards-field)
-- [Recursive descent `**`](#recursive-descent-)
-- [Matching concrete paths](#matching-concrete-paths)
-- [Objects, ArrayAccess and nested collections](#objects-arrayaccess-and-nested-collections)
-- [Keys containing dots](#keys-containing-dots)
-- [Literal Path objects](#literal-path-objects)
-- [Building and parsing paths](#building-and-parsing-paths)
-- [Argument forms](#argument-forms)
-- [Missing and null values](#missing-and-null-values)
-- [Changes in place and copies](#changes-in-place-and-copies)
-- [Custom wildcard and delimiter](#custom-wildcard-and-delimiter)
-- [ArrayAccess](#arrayaccess)
-- [Where paths work](#where-paths-work)
-
----
+A path describes how to move from one value to another. Start with a string for fixed fields. Use a [Path object](reference/selectors.md) when part of the address comes from data.
 
 ## Basics
 
-A path is a list of keys joined by `.`:
-
 ```php
-$c = Collection::make([
-    'user' => ['name' => 'Alice', 'address' => ['city' => 'Berlin']],
-]);
-
-$c->get('user.address.city');          // 'Berlin'
-$c->get('user.phone', 'n/a');          // 'n/a'
-$c->set('user.address.zip', '10115');  // creates missing levels
-$c->has('user.address.zip');           // true
-$c->forget('user.address');
+return collection(['user' => ['id' => 7]])->get('user.id', 0);
+// => 7
 ```
 
-Integer keys work as segments (`users.0.name`) and as whole paths (`get(0)`).
-
----
+| Selector | Read |
+|---|---|
+| `users.0.name` | One field at a numeric position |
+| `users.*.name` | Names under their original row keys |
+| `users.*[id].name` | Names indexed by each user's ID |
+| `**.name` | Names anywhere, keyed by their full paths |
+| `hosts.example\.org` | A key containing a literal dot inside hosts |
 
 ## Wildcards
 
-`*` matches every child. The result keeps the original keys, so you always know which value came from which parent:
-
-```php
-$c = Collection::make([
-    'users' => [
-        ['id' => 7, 'name' => 'Alice', 'emails' => [['address' => 'a@x.com']]],
-        ['id' => 9, 'name' => 'Bob',   'emails' => [['address' => 'b@x.com'], ['address' => 'b2@x.com']]],
-    ],
-]);
-
-$c->get('users.*.name');              // [0 => 'Alice', 1 => 'Bob']
-$c->get('users.*.emails.*.address');  // [0 => [0 => 'a@x.com'], 1 => [0 => 'b@x.com', 1 => 'b2@x.com']]
-```
-
-Wildcards also write and delete:
-
-```php
-$c->set('users.*.active', true);    // on every user
-$c->forget('users.*.emails');       // from every user
-$c->has('users.*.emails');          // true if at least one user has it
-```
-
-A trailing wildcard in `forget()` empties the level: `forget('users.*')` leaves `users => []`.
-
----
+A star visits one level. Each extra star creates another level of results. `users.*.emails.*.address` keeps the user keys and then the email keys. A missing child is skipped. `set('users.*.active', true)` updates all users. `forget('users.*')` leaves an empty users container.
 
 ## Named wildcards `*[field]`
 
-`*[field]` keys the result by a field of each child instead of the original key. The field may itself be a path.
-
 ```php
-$c->get('users.*[id].name');              // [7 => 'Alice', 9 => 'Bob']
-$c->get('users.*[id].emails.*.address');  // [7 => [...], 9 => [...]]
-$c->get('users.*[profile.uuid].name');
+$body = '{"users":[{"id":7,"profile":{"name":"Ada"}}]}';
+return Collection::fromJson($body)->get('users.*[id].profile.name');
+// => [7 => 'Ada']
 ```
 
-If the field is missing from a child, that child keeps its original key. For `set`, `has` and `forget` a named wildcard behaves like `*`.
-
----
+The index field can be nested, as in `*[profile.uuid]`. If the field is absent, that child keeps its source key. Repeated result keys collide. Use `keyByOrFail` when IDs must be unique. For writes, existence checks and removal the named form acts like a plain star.
 
 ## Recursive descent `**`
 
-`**` matches the current node and every node below it, at any depth. It returns an array keyed by the full paths of its matches. Each key can be passed back to `get()`. The root match uses `\@`.
-
 ```php
-$response->get('**.email');
-// [
-//     'users.0.email'         => 'a@x',
-//     'users.0.profile.email' => 'alice@home',
-//     'owner.email'           => 'owner@x',
-// ]
-
-$response->has('**.password');              // is there a password anywhere?
+return collection(['a' => ['id' => 7]])->get(Path::of()->recursive()->key('id'));
+// => ['a.id' => 7]
 ```
 
-Writes apply to every existing match (`set` never creates new keys under `**`):
-
-```php
-$payload->set('**.password', '***');         // mask before logging
-$payload->forget('**.internal');             // strip at any depth
-$payload->mapPath('**.price', fn($p) => round($p, 2));
-$payload->rename('**.e_mail', '**.email');
-$payload->only('**.id');                     // keep only ids, structure preserved
-```
-
-When `set()` matches both a parent and a descendant, it replaces the parent as a whole. Replacing the collection root with `set('**', $items)` requires an array.
-
-Recursive descent stops at object cycles and still follows separate paths to a shared object. With a custom wildcard, use the doubled token (`##` for `#`).
-
----
+A recursive selector checks the current node and its descendants. Results use full paths, with `\@` for the root. Recursive writes affect existing matches only. Prefer a specific prefix when the location is known.
 
 ## Matching concrete paths
 
-`matchPaths()` returns a collection of `['path' => Path, 'value' => mixed]` pairs in traversal order. Each concrete path appears once, including matches whose value is `null`. Missing paths yield an empty collection. Named wildcards keep the original segments in each `Path`.
-
 ```php
-$payload->matchPaths('**.email')
-    ->filter(fn ($match) => $match['value'] === null)
-    ->each(fn ($match) => $payload->forget($match['path']));
+$hit = collection(['x' => ['id' => 2]])->matchPaths('**.id')[0];
+return [$hit['path']->segments(), $hit['value']];
+// => [['x', 'id'], 2]
 ```
 
-Pass a returned path directly to `get()` or `set()` on array keys and accessible object properties. Wildcards can also enumerate entries of read-only iterators. Access to those entries depends on the iterator's key access methods.
-
----
+Each hit contains a reusable Path and a value. Pass the Path back to `get` or `set` to address exactly that hit, even when keys contain punctuation.
 
 ## Objects, ArrayAccess and nested collections
 
-Paths go through public object properties, `ArrayAccess` objects (`ArrayObject`, Eloquent models…) and nested collections:
-
-```php
-$c = Collection::make([
-    'order'    => $orderDto,                      // public properties
-    'settings' => new ArrayObject(['theme' => 'dark']),
-    'groups'   => $users->groupBy('role'),        // collection of collections
-]);
-
-$c->get('order.customer.email');
-$c->get('settings.theme');
-$c->get('groups.admin.0.name');
-```
-
-Wildcards iterate arrays, collections, `Traversable` objects and public object properties.
-
-`set()` and `forget()` write into objects in place. Methods that return a **new** collection (`mapPath`, `except`, `toTree`) clone objects on the path instead of mutating the originals.
-
-A `readonly` property can hold a mutable object. `set()` and `forget()` can change that object's children in place. Operations that would have to replace the property value, including copying and changing the object through that property, throw an `Error`.
-
----
+Reads traverse public properties, ArrayAccess implementations and nested collections. A wildcard can enumerate a Traversable or public properties. An ArrayAccess implementation alone does not guarantee enumeration. Direct writes through an object can be visible outside the collection. Respect property types and readonly constraints.
 
 ## Keys containing dots
 
-An ordinary string path resolves to an exact top-level key first. This also covers keys that contain dots:
-
-```php
-Collection::make(['example.com' => 1])->get('example.com'); // 1
-```
-
-Deeper in the structure, escape the delimiter (or the wildcard) with a backslash:
-
-```php
-$c->get('hosts.example\.com.ip');
-$c->set('hosts.example\.com.ip', '1.1.1.1');
-$c->get('patterns.\*');             // the literal key '*'
-```
-
-Within an ordinary path, `\.`, `\*`, `\[` and `\\` are escapes. Other backslashes are kept, so class names like `App\Models\User` work as keys. Brackets in a plain key such as `field[1]` are literal.
-
-A path starting with `\@/` uses literal, slash-separated segments. Encode special characters within each segment as with PHP's `rawurlencode()`. For example, `\@/a/b` reads the nested key even if a top-level key named `a.b` also exists, and `\@/a%2Fb` reads a single key named `a/b`. Recursive descent and `dot()` use this form when an ordinary path would be ambiguous.
-
----
+An exact root key wins for a plain `get('user.id')`. Use `Path::of('user', 'id')` to force a nested read or `Path::of('user.id')` to require the literal key.
 
 ## Literal Path objects
 
-`Collection\Path::of()` accepts individual string or integer keys. Each argument is one segment. Dots, wildcards, brackets and backslashes inside a segment are ordinary characters.
-
 ```php
-use Collection\Path;
-
-$path = Path::of('hosts', 'example.com', 'ip');
-$c->get($path);
-$c->set($path, '1.1.1.1');
-$rows->pluck($path);
-$rows->sortBy($path);
-$rows->groupBy($path);
+$rows = collection([['user.id' => 9, 'user' => ['id' => 1]]]);
+return $rows->pluck(Path::of('user.id'))->all();
+// => [9]
 ```
-
-String paths keep their existing syntax and behavior. Use `Path::of()` for literal keys and `Path::parse()` for reusable queries such as `users.*.email`. Both forms represent a single path in `sortBy()` and `groupBy()`.
-
-`$path->segments()` returns the keys as a list. `Path::of()` with no arguments addresses the root. Writing to the collection root through that path requires an array, and forgetting the root clears the collection.
-
----
 
 ## Building and parsing paths
 
-The path builder was added in **2.1.0**. Literal paths created with `Path::of()` are available since **2.0.0**.
-
 ```php
-use Collection\Path;
-
-$users = Path::of('users');
-$emails = $users->wildcard('id')->key('email');
-$data->get($emails); // users.*[id].email
-
-$all = Path::of()->recursive()->key('email'); // **.email
-$hosts = Path::parse('servers.*')->append(Path::of('example.com', 'ip'));
-$data->get($hosts);
-
-$path = Path::parse('users/#[id]/email', wildcard: '#', delimiter: '/');
-$data->get($path); // the parsed selectors work with any collection delimiter
+return collection([['id' => 1, 'name' => 'Zoe'], ['id' => 2, 'name' => 'Ada']])->get(Path::of()->wildcard('id')->key('name'));
+// => [1 => 'Zoe', 2 => 'Ada']
 ```
 
-`of()` and `key()` always treat input as literal, including dots, `*` and numeric keys. `parse()` uses the same grammar as string paths. A parsed query explicitly selects the nested path even if the collection has an exact top-level key with the same spelling. `parse('\@')` addresses the root.
-
-Each builder returns a new path. `wildcard()` preserves child keys. Pass a path string, integer or another `Path` to index matches by a field. For a literal dotted field use `wildcard(Path::of('meta.id'))`. `recursive()` adds recursive descent. `append()` concatenates two paths. `isLiteral()` indicates whether every segment is a plain key. `segments()` preserves the keys of a literal path. Selector entries in a query are internal representations.
-
-Pass a `Path` directly to reads, writes, `where`, `pluck`, `mapPath`, single-path `cast`, or as a source in `remap`. Use strings for array keys in mapping definitions.
+Build from the root with `Path::of()`. Add exact keys with `key`, visit children with `wildcard` or descend with `recursive`. `append` combines paths. Each step returns a new object. `Path::parse` interprets selector syntax and `isLiteral` reports whether there are only literal segments.
 
 ## Argument forms
 
@@ -246,52 +104,29 @@ Pass a `Path` directly to reads, writes, `where`, `pluck`, `mapPath`, single-pat
 - `set()`, `put()`, `forget()`, `remove()`, `pull()`, `getOrPut()` and bracket writes change the current collection. Setting a path with `overwrite: false` preserves existing values, including `null`. `getOrPut()` returns an existing `null` without evaluating the fallback.
 - `only()`, `except()`, `select()`, `mapPath()`, `rename()`, `remap()`, `remapStrict()` and `cast()` return a new collection. When a copy operation writes through an object, it clones objects along that write path. Objects carried into the result directly can still be shared.
 
----
-
 ## Custom wildcard and delimiter
 
 ```php
-$c = new Collection($data, wildcard: '#', delimiter: '/');
-$c->get('users/#/name');
-
-$c = Collection::make($data, '*', '->');
-$c->get('user->address->city');
+return (new Collection(['a' => ['b' => 1]], delimiter: '/'))->get('a/b');
+// => 1
 ```
 
-Both are kept by every collection derived from this one. They must be non-empty, must not overlap and must not contain a backslash.
-
----
+Keep query syntax consistent with the collection settings. `Path::parse('rows/#/id', wildcard: '#', delimiter: '/')` compiles the selector independently. CSV uses `pathDelimiter` for fields and `delimiter` for columns.
 
 ## ArrayAccess
 
 ```php
-$c['user.name'];            // get('user.name')
-$c['user.name'] = 'Alice';  // set('user.name', 'Alice')
-$c[] = 'pushed';            // push('pushed')
-isset($c['user.name']);     // path exists AND value is not null
-unset($c['user.name']);     // forget('user.name')
+$c = collection(['user' => ['id' => 7]]);
+return $c['user.id'];
+// => 7
 ```
 
-`$c->has('path')` checks only that the key exists (a `null` value counts as present); `isset()` also requires a non-null value.
-
----
+Use `unset($row['user.name'])` to forget a field. For a stored null use `has` rather than `isset`.
 
 ## Where paths work
 
-Anywhere a method takes a key, field or "by" argument:
-
-- reading/writing: `get`, `getOrFail`, `matchPaths`, `set`, `put`, `has`, `hasAny`, `forget`, `pull`, `getOrPut`, `count`, `keys`, `collect`, `only`, `except`
-- per item: `where*`, `filter`, `reject`, `contains`, `every`, `firstWhere`, `sole`, `partition`, `pluck`, `select`, `value`, `find`, `mapPath`, `evolve`, `chunkBy`
-- reshaping: [`rename`, `remap`, `remapStrict`, `cast`](reshaping.md)
-- combining: [`joinBy`](combining.md#joinby)
-- grouping/sorting: `groupBy`, `keyBy`, `keyByOrFail`, `countBy`, `sortBy`, `unique`, `duplicates`
-- aggregates: `sum`, `avg`, `min`, `max`, `minBy`, `maxBy`, `median`, `mode`, `standardDeviation`, `percentage`
-- higher-order messages: `$users->sum->{'stats.score'}`
-
----
+See [read and write](reading-writing.md), [filters](filtering.md), [casting](reshaping.md), [grouping](sorting-grouping.md) and [keyed joins](reference/joins.md). Higher-order access accepts a path in braces, for example `$rows->sum->{'stats.score'}`.
 
 ## Performance
 
-Plain paths over arrays use native array access. Recursive descent (`**`) visits nodes incrementally and collects matches in traversal order. Repeated object and array references on the current branch stop descent. A shared subtree can still match under different parents.
-
-Run `composer bench` from a source checkout, or `php benchmarks/collections.php 20000 7` to set the row count and number of timed runs. The [benchmark](../benchmarks/collections.php) reports the first call, median time and peak additional PHP memory per operation. First calls share the same process and path cache. Membership cases include index construction and compare misses and early matches against a linear scan. Results depend on input distribution and PHP configuration.
+Plain array lookups follow the path segments. Recursive descent visits the reachable tree and accumulates results. Repeated references on the current branch stop descent. A broad wildcard can allocate a large result even inside one streamed row.

@@ -1,306 +1,99 @@
-# Transforming
+# Transform and clean records
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Methods](methods.md) · [Run examples](getting-started.md#running-examples)
 
-Mapping and reshaping methods return a new collection. Callbacks generally receive `($value, $key)`. Keys are preserved unless stated otherwise.
-
-- Mapping: [map](#map) · [mapWithKeys](#mapwithkeys) · [mapToDictionary / mapToGroups](#maptodictionary--maptogroups) · [mapKeys](#mapkeys) · [mapKeysRecursive](#mapkeysrecursive) · [mapSpread](#mapspread) · [mapInto](#mapinto) · [flatMap](#flatmap) · [compact / compactRecursive](#compact--compactrecursive) · [expand](#expand) · [filterMap](#filtermap)
-- Paths inside items: [mapPath](#mappath) · [evolve](#evolve) · [pluck](#pluck) · [select](#select) · [only / except](#only--except)
-- Reshaping: [flatten](#flatten) · [collapse / collapseWithKeys](#collapse--collapsewithkeys) · [dot / undot](#dot--undot) · [flip](#flip) · [reverse](#reverse) · [transpose](#transpose) · [toTree](#totree)
-- Folding: [reduce](#reduce) · [reduceWithKeys](#reducewithkeys) · [reduceInto](#reduceinto) · [reduceSpread](#reducespread) · [scan](#scan)
-- Strings: [join](#join) · [implode](#implode)
-
----
+[Mapping](reference/mapping.md) · [Cleaning](reference/cleaning.md) · [Structure](reference/structure.md)
 
 ## Mapping
 
-### map()
-
 ```php
-$c->map(fn($v, $k) => $v * 2);
-$c->map('trim');            // built-ins receive only the value
-$c->map(strtoupper(...));
+$input = collection(['name' => ' Ada ', 'age' => '0', 'note' => ' ']);
+return $input->map(fn ($v) => trim($v) === '' ? null : trim($v))->compact()->all();
+// => ['name' => 'Ada', 'age' => '0']
 ```
 
-### mapWithKeys()
-
-The callback returns `[key => value]` pairs:
-
-```php
-$users->mapWithKeys(fn($u) => [$u['email'] => $u['name']]);
-```
-
-### mapToDictionary / mapToGroups
-
-Group values by the key each callback returns - plain arrays or collections:
-
-```php
-$users->mapToDictionary(fn($u) => [$u['dept'] => $u['name']]);  // ['eng' => ['Alice', 'Carol'], ...]
-$users->mapToGroups(fn($u) => [$u['dept'] => $u['name']]);      // groups are collections
-```
-
-### mapKeys()
-
-Change only the keys: `$c->mapKeys(fn($key, $value) => strtolower($key))`.
-
-### mapKeysRecursive()
-
-```php
-$data->mapKeysRecursive(fn ($key) => is_string($key) ? strtolower($key) : $key);
-```
-
-Like `mapKeys()`, the callback receives the original key and value. It runs at every level of arrays and nested collections. Other objects are left intact. The last mapped key wins on collision. Cyclic inputs throw `InvalidArgumentException`.
-
-### mapSpread()
-
-Each item is spread into arguments; the key comes last:
-
-```php
-Collection::make([[1, 2], [3, 4]])->mapSpread(fn($a, $b) => $a + $b);  // [3, 7]
-```
-
-### mapInto()
-
-`new $class($value, $key)` for every item; for a backed enum `$class::from($value)`:
-
-```php
-$rows->mapInto(UserDto::class);
-Collection::make(['active', 'banned'])->mapInto(Status::class);
-```
-
-### compact / compactRecursive
-
-New in 2.1.0. Remove only `null`, preserving original keys, `false`, zeros, empty strings and empty arrays. `compactRecursive()` also visits arrays and nested collections, preserves nested collection settings and rejects cyclic branches. Other objects are left alone.
-
-```php
-$items = collection([null, false, 0, ['name' => null]]);
-$items->compact()->all();          // [1 => false, 2 => 0, 3 => ['name' => null]]
-$items->compactRecursive()->all(); // [1 => false, 2 => 0, 3 => []]
-```
-
-Use `values()` to reindex the outer result. To treat nulls as missing when supplying [defaults](combining.md#defaults--defaultsrecursive), compact first.
-
-### expand()
-
-New in 2.1.0. Expand one iterable field inside each row, keeping the rest of the row and replacing the selected field with one child at a time.
-
-```php
-$orders = collection([
-    ['id' => 1, 'items' => ['tea', 'coffee']],
-    ['id' => 2, 'items' => []],
-]);
-
-$orders->expand('items', preserveEmpty: true)->all();
-// [
-//     ['id' => 1, 'items' => 'tea'],
-//     ['id' => 1, 'items' => 'coffee'],
-//     ['id' => 2, 'items' => []],
-// ]
-```
-
-Accepts a single path such as `order.items`, an integer, literal segments or a `Path`. Wildcards and non-null scalar fields throw `InvalidArgumentException`. Missing, null and empty fields yield no rows by default. With `preserveEmpty: true` the original row passes through once. A null **inside** a list is a real child and produces a row. Output keys start at zero. Child keys are discarded and values retain iteration order. Objects along the write path are cloned.
-
-### flatMap()
-
-Map, then collapse one level: `$users->flatMap(fn($u) => $u['roles'])`.
-
-### filterMap()
-
-Map and drop `null`/`false` results in one pass (`0` and `''` are kept):
-
-```php
-$users->filterMap(fn($u) => $u['active'] ? $u['email'] : null);
-```
-
----
+`map` preserves keys. `mapWithKeys` lets a callback supply new keys. Repeated keys overwrite earlier results. `mapToGroups` retains a collection of values per key. `filterMap` drops exactly false and null results.
 
 ## Paths inside items
 
-### mapPath()
-
 ```php
-mapPath(string|int|array $path, callable $callback): static
+return collection([['id' => 1, 'name' => 'Zoe'], ['id' => 2, 'name' => 'Ada']])->mapPath('name', strtoupper(...))->all();
+// => [['id' => 1, 'name' => 'ZOE'], ['id' => 2, 'name' => 'ADA']]
 ```
 
-Transforms only the value(s) at a path inside every item and leaves the rest intact. Wildcards apply the callback to each match; missing paths are skipped; objects on the path are cloned, never mutated.
+`mapPath` accepts a string, integer, literal segments or a [Path](reference/selectors.md). Apply multiple field operations with `evolve`. For type conversion see [cast](reshaping.md#cast).
+
+## Cleaning nested data
 
 ```php
-$products->mapPath('price', fn($p) => round($p * 1.2, 2));
-$posts->mapPath('tags.*.name', strtolower(...));
+$config = collection(['mail' => ['sender' => null]]);
+return $config->defaultsRecursive(['mail' => ['sender' => 'bot', 'port' => 25]])->all();
+// => ['mail' => ['sender' => null, 'port' => 25]]
 ```
 
-### evolve()
-
-Several `mapPath()` calls at once:
-
-```php
-$users->evolve([
-    'name'          => 'trim',
-    'email'         => strtolower(...),
-    'profile.score' => fn($s) => min($s, 100),
-]);
-```
-
-### pluck()
-
-```php
-pluck(mixed $value, mixed $key = null): static
-```
-
-One value per item (a path or a callback); missing paths give `null`. With `$key` the result is keyed by that path.
-
-```php
-$users->pluck('name');                 // ['Alice', 'Bob']
-$users->pluck('name', 'id');           // [7 => 'Alice', 9 => 'Bob']
-$users->pluck('address.city');
-$users->pluck(fn($u) => "{$u['first']} {$u['last']}");
-```
-
-### select()
-
-Keep only some paths inside every item:
-
-```php
-$users->select('id', 'profile.email');
-// [['id' => 7, 'profile' => ['email' => '...']], ...]
-```
-
-### only / except
-
-Keep or drop paths of the collection itself. Both understand nested paths and wildcards:
-
-```php
-$config->only('app.name', 'db.host');
-$payload->except('password', 'users.*.token');
-```
-
----
+`defaults` fills only top-level gaps. Its recursive counterpart descends into matching containers. `compactRecursive` removes nulls at every level. Order matters. Compacting before filling defaults makes previously null keys eligible.
 
 ## Reshaping
 
-### flatten()
+`dot` flattens a document into named paths. `undot` rebuilds the hierarchy. `flatten` discards keys across levels. `collapse` combines one level. `transpose` turns rows into columns and pads missing cells with null.
+
+### expand()
 
 ```php
-flatten(int|float $depth = INF): static
+return collection([['sku' => 'A', 'tags' => ['sale', 'new']]])
+    ->expand('tags')->all();
+// => [['sku' => 'A', 'tags' => 'sale'], ['sku' => 'A', 'tags' => 'new']]
 ```
 
-```php
-Collection::make([[1, [2, 3]], [4]])->flatten();   // [1, 2, 3, 4]
-Collection::make([[1, [2, 3]], [4]])->flatten(1);  // [1, [2, 3], 4]
-```
-
-### collapse / collapseWithKeys
-
-Merge nested arrays/collections one level deep (non-array items are dropped). `collapse()` uses `array_merge` semantics, `collapseWithKeys()` keeps keys:
-
-```php
-Collection::make([[1, 2], [3]])->collapse();                    // [1, 2, 3]
-Collection::make([['a' => 1], ['b' => 2]])->collapseWithKeys(); // ['a' => 1, 'b' => 2]
-```
-
-### dot / undot
-
-```php
-Collection::make(['user' => ['name' => 'Alice'], 'tags' => []])->dot();
-// ['user.name' => 'Alice', 'tags' => []]
-
-Collection::make(['user.name' => 'Alice'])->undot();
-// ['user' => ['name' => 'Alice']]
-```
-
-Literal delimiters in keys are escaped. When an ordinary path is ambiguous, `dot()` uses the [explicit literal path format](paths.md#keys-containing-dots). `undot()` accepts both formats.
-
-### flip
-
-Swap keys and values.
-
-### reverse()
-
-```php
-reverse(bool $preserveKeys = true): static
-```
-
-### transpose()
-
-Rows become columns: `[[1, 2], [3, 4]]` 👉 `[[1, 3], [2, 4]]`.
-
-### toTree()
-
-```php
-toTree(
-    string|int $idKey = 'id',
-    string|int $parentKey = 'parent_id',
-    string|int $childrenKey = 'children',
-    mixed $rootId = null,
-    bool $orphansAsRoots = false,
-): static
-```
-
-Builds a nested tree from a flat list. An item is a root if its parent is missing, is `null`, or matches `$rootId`. Parent IDs first match an exact key. If there is no exact key, an integer or integer string matches a single numerically equivalent ID. For example, `'01'` matches `1` if `'01'` has no exact match and `1` is the only numeric candidate. Cycles are cut. Items with missing or ambiguous parents are dropped unless `$orphansAsRoots` is `true`.
-
-```php
-$categories->toTree();
-$menu->toTree('id', 'parent', 'items', rootId: 0);
-```
-
----
+Parents without children are omitted unless `preserveEmpty: true` is set. Use an explicit child path. To transform each child before emitting it, use `flatMap`.
 
 ## Folding
 
-### reduce()
-
 ```php
-$total = $cart->reduce(fn($carry, $item, $key) => $carry + $item['price'], 0);
+return collection([10, -3, 5])->scan(fn ($balance, $delta) => $balance + $delta, 0)->all();
+// => [10, 7, 12]
 ```
 
-### reduceWithKeys()
-
-An alias for `reduce()`. Both pass the item key as the third callback argument.
-
-### reduceInto()
-
-The callback receives `($initial, $item, $key)` and changes the accumulator. The method ignores callback return values and returns the accumulator.
-
-```php
-$totals = $cart->reduceInto(new ArrayObject, function ($totals, $item, $key) {
-    $totals[$key] = $item['price'] * $item['quantity'];
-});
-```
-
-### reduceSpread()
-
-Carry several values at once; the callback returns an array of new carries:
-
-```php
-[$sum, $count] = $c->reduceSpread(fn($sum, $count, $v) => [$sum + $v, $count + 1], 0, 0);
-```
-
-### scan()
-
-A running `reduce()` that keeps every intermediate value:
-
-```php
-Collection::make([1, 2, 3, 4])->scan(fn($carry, $v) => $carry + $v, 0);  // [1, 3, 6, 10]
-```
-
----
+`scan` keeps intermediate states. `reduce` returns only the final state. Choose an initial value that makes sense for no rows. Use `reduceSpread` for multiple running totals and `reduceInto` for a mutable accumulator.
 
 ## Strings
 
-### join()
-
 ```php
-join(string $glue = '', ?string $finalGlue = ''): string
+return collection(['a', 'b', 'c'])->join(', ', ' and ');
+// => 'a, b and c'
 ```
 
-```php
-Collection::make(['Alice', 'Bob', 'Carol'])->join(', ', ' and ');  // 'Alice, Bob and Carol'
-```
+Use `implode('name', ', ')` to read a field from every row first. [String reference](reference/strings.md).
 
-### implode()
 
-```php
-$c->implode(', ');                            // scalar items
-$users->implode('name', ', ');                // a path, then the glue
-$users->implode(fn($u) => $u['name'], ', ');
-```
+## Quick reference
+
+- <a id="map" name="map"></a>[map()](reference/mapping.md#map)
+- <a id="mapwithkeys" name="mapwithkeys"></a>[mapWithKeys()](reference/mapping.md#mapwithkeys)
+- <a id="maptodictionary--maptogroups" name="maptodictionary--maptogroups"></a>[mapToDictionary()](reference/mapping.md#maptodictionary) · [mapToGroups()](reference/mapping.md#maptogroups)
+- <a id="mapkeys" name="mapkeys"></a>[mapKeys()](reference/mapping.md#mapkeys)
+- <a id="mapkeysrecursive" name="mapkeysrecursive"></a>[mapKeysRecursive()](reference/cleaning.md#mapkeysrecursive)
+- <a id="mapspread" name="mapspread"></a>[mapSpread()](reference/mapping.md#mapspread)
+- <a id="mapinto" name="mapinto"></a>[mapInto()](reference/mapping.md#mapinto)
+- <a id="compact--compactrecursive" name="compact--compactrecursive"></a>[compact()](reference/cleaning.md#compact) · [compactRecursive()](reference/cleaning.md#compactrecursive)
+- <a id="flatmap" name="flatmap"></a>[flatMap()](reference/mapping.md#flatmap)
+- <a id="filtermap" name="filtermap"></a>[filterMap()](reference/mapping.md#filtermap)
+- <a id="mappath" name="mappath"></a>[mapPath()](reference/mapping.md#mappath)
+- <a id="evolve" name="evolve"></a>[evolve()](reference/mapping.md#evolve)
+- <a id="pluck" name="pluck"></a>[pluck()](reference/mapping.md#pluck)
+- <a id="select" name="select"></a>[select()](reference/reading.md#select)
+- <a id="only--except" name="only--except"></a>[only()](reference/reading.md#only) · [except()](reference/reading.md#except)
+- <a id="flatten" name="flatten"></a>[flatten()](reference/structure.md#flatten)
+- <a id="collapse--collapsewithkeys" name="collapse--collapsewithkeys"></a>[collapse()](reference/structure.md#collapse) · [collapseWithKeys()](reference/structure.md#collapsewithkeys)
+- <a id="dot--undot" name="dot--undot"></a>[dot()](reference/structure.md#dot) · [undot()](reference/structure.md#undot)
+- <a id="flip" name="flip"></a>[flip()](reference/structure.md#flip)
+- <a id="reverse" name="reverse"></a>[reverse()](reference/slicing.md#reverse)
+- <a id="transpose" name="transpose"></a>[transpose()](reference/structure.md#transpose)
+- <a id="totree" name="totree"></a>[toTree()](reference/structure.md#totree)
+- <a id="reduce" name="reduce"></a>[reduce()](reference/mapping.md#reduce)
+- <a id="reducewithkeys" name="reducewithkeys"></a>[reduceWithKeys()](reference/mapping.md#reducewithkeys)
+- <a id="reduceinto" name="reduceinto"></a>[reduceInto()](reference/mapping.md#reduceinto)
+- <a id="reducespread" name="reducespread"></a>[reduceSpread()](reference/mapping.md#reducespread)
+- <a id="scan" name="scan"></a>[scan()](reference/mapping.md#scan)
+- <a id="join" name="join"></a>[join()](reference/strings.md#join)
+- <a id="implode" name="implode"></a>[implode()](reference/strings.md#implode)

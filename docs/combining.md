@@ -1,156 +1,71 @@
-# Combining Collections
+# Combine lists and relate records
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Methods](methods.md) · [Run examples](getting-started.md#running-examples)
 
-Every method accepts arrays, collections and any iterable, and returns a new collection.
+[Combining](reference/combining.md) · [Joins](reference/joins.md) · [Set comparisons](reference/comparisons.md)
 
-[merge](#merge) · [mergeRecursive](#mergerecursive) · [replace / replaceRecursive](#replace--replacerecursive) · [concat](#concat) · [union](#union) · [defaults / defaultsRecursive](#defaults--defaultsrecursive) · [combine](#combine) · [diff…](#diff) · [intersect…](#intersect) · [symmetricDiff](#symmetricdiff) · [zip / unzip](#zip--unzip) · [joinBy](#joinby) · [leftJoinBy](#leftjoinby) · [semiJoinBy / antiJoinBy](#semijoinby--antijoinby) · [crossJoin](#crossjoin) · [multiply](#multiply)
-
----
-
-### merge()
-
-`array_merge()`: string keys overwrite, integer keys are appended.
+## Resolve conflicts
 
 ```php
-$defaults->merge($options);
+return collection(['a' => [1], 4 => 'x'])->merge(['a' => [2], 4 => 'y'])->all();
+// => ['a' => [2], 0 => 'x', 1 => 'y']
 ```
 
-### mergeRecursive()
+String keys on the right replace earlier ones in `merge`. Numeric values append and reindex. `replace` uses incoming keys including integers. `union` and `defaults` keep the left value for a shared key. Recursive merge can turn conflicting scalar values into a list.
 
-`array_merge_recursive()`.
-
-### replace / replaceRecursive
-
-`array_replace()` / `array_replace_recursive()` - integer keys are significant.
+## Match rows by identity
 
 ```php
-$config->replaceRecursive(['db' => ['host' => 'replica']]);
+$orders = collection([['buyer' => 1], ['buyer' => 2]]);
+return $orders->leftJoinBy([['id' => 1, 'name' => 'Ada']], 'buyer', 'id')
+    ->map(fn ($pair) => $pair['right']['name'] ?? 'Unknown')->all();
+// => ['Ada', 'Unknown']
 ```
 
-### concat()
-
-Appends every value of the source, ignoring its keys.
-
-### union()
-
-`$this + $items`: adds keys that are missing here.
-
-### defaults / defaultsRecursive
-
-New in 2.1.0. `defaults($defaults)` is the shallow union of the current data and an iterable of fallback values. `defaultsRecursive()` descends when both values are arrays or collections. Existing values win, including `null`, `false` and `0`. Keys are literal, integer keys retain their indexes and missing keys are appended in fallback order.
-
-```php
-$config = collection(['db' => ['port' => null], 'debug' => false]);
-$base = ['db' => ['host' => 'localhost', 'port' => 3306], 'debug' => true];
-
-$config->defaults($base)->all();
-// ['db' => ['port' => null], 'debug' => false]
-
-$config->defaultsRecursive($base)->all();
-// ['db' => ['port' => null, 'host' => 'localhost'], 'debug' => false]
-
-$config->compactRecursive()->defaultsRecursive($base)->get('db.port'); // 3306
-```
-
-Both methods return a new collection. A subtree present only in the defaults is inserted as supplied. Ordinary objects are treated as values.
-
-### combine()
-
-The values of this collection become keys for `$values`:
-
-```php
-Collection::make(['name', 'age'])->combine(['Alice', 30]);  // ['name' => 'Alice', 'age' => 30]
-```
-
-### diff
-
-Keys are preserved. Each method wraps the matching PHP function:
-
-| Method | PHP function |
+| Operation | Output |
 |---|---|
-| `diff($items)` | `array_diff` |
-| `diffUsing($items, $callback)` | `array_udiff` |
-| `diffAssoc($items)` | `array_diff_assoc` |
-| `diffAssocUsing($items, $callback)` | `array_diff_uassoc` |
-| `diffKeys($items)` | `array_diff_key` |
-| `diffKeysUsing($items, $callback)` | `array_diff_ukey` |
+| `joinBy` | One pair per match |
+| `leftJoinBy` | Also one pair with a null right side for each unmatched left row |
+| `semiJoinBy` | Each matching left row once |
+| `antiJoinBy` | Each unmatched left row once |
+
+Omit the right key when both sides use the same path. A repeated key on both sides can multiply the number of pairs.
+
+## Compare snapshots
 
 ```php
-Collection::make([1, 2, 3, 4])->diff([2, 4]);  // [0 => 1, 2 => 3]
-$objects->diffUsing($other, fn($a, $b) => $a->id <=> $b->id);
+$before = collection(['profile' => ['name' => 'Ann'], 'age' => 21]);
+return $before->diffPaths(['profile' => ['name' => 'Ana']]);
+// => ['added' => [], 'removed' => ['age' => 21], 'changed' => ['profile.name' => ['old' => 'Ann', 'new' => 'Ana']]]
 ```
 
-### intersect
+Use `diff` to compare values, `diffKeys` for key presence and `diffAssoc` to compare key-value pairs. The corresponding intersection operations keep matches. Use `diffPaths` for a nested change report.
 
-| Method | PHP function |
-|---|---|
-| `intersect($items)` | `array_intersect` |
-| `intersectUsing($items, $callback)` | `array_uintersect` |
-| `intersectAssoc($items)` | `array_intersect_assoc` |
-| `intersectAssocUsing($items, $callback)` | `array_intersect_uassoc` |
-| `intersectByKeys($items)` | `array_intersect_key` |
-
-### symmetricDiff()
-
-Values present in exactly one of the two collections (re-indexed):
+## Pair by position
 
 ```php
-$before->symmetricDiff($after);  // added + removed values
+return collection([1, 2])->zip(['a', 'b'])->all();
+// => [[1, 'a'], [2, 'b']]
 ```
 
-### zip / unzip
+Use `combine` to pair a key list with values, `zip` for parallel sequences and `crossJoin` for every combination. Check the product of list sizes before generating a Cartesian product.
 
-```php
-Collection::make([1, 2])->zip(['a', 'b'])->toArray();  // [[1, 'a'], [2, 'b']]
 
-[$ids, $names] = Collection::make([[1, 'a'], [2, 'b']])->unzip();
-```
+## Quick reference
 
-`zip()` returns a collection of collections; shorter lists are padded with `null`.
-
-### joinBy()
-
-```php
-joinBy(iterable $items, mixed $leftKey, mixed $rightKey = null): static
-```
-
-Inner join returning a list of `['left' => $leftItem, 'right' => $rightItem]` pairs. Each selector can be a string path, a [literal `Path`](paths.md#literal-path-objects), a list of literal segments, or a callback `fn($item, $key)`. Omit `$rightKey` to use the same selector on both sides.
-
-```php
-$users = Collection::make([['id' => 7, 'name' => 'Alice']]);
-$orders = [['user' => ['id' => 7], 'total' => 25]];
-
-$users->joinBy($orders, 'id', 'user.id')->all();
-// [['left' => ['id' => 7, 'name' => 'Alice'], 'right' => $orders[0]]]
-```
-
-Integer and string keys compare strictly, so `7` and `'7'` are distinct. Rows with missing or `null` keys are skipped. Other key types throw `InvalidArgumentException`. Duplicate keys produce every matching pair in left input order, then in right input order for each left row.
-
-### leftJoinBy()
-
-```php
-$orders->leftJoinBy($users, 'user_id', 'id');
-```
-
-Uses the strict key rules and pair shape of `joinBy()`. Every unmatched left row produces one pair with `right` set to null. This includes missing and null keys. If a custom selector can match a literal null row on the right, wrap the right rows first to distinguish that case.
-
-### semiJoinBy / antiJoinBy
-
-```php
-$orders->semiJoinBy($users, 'user_id', 'id'); // orders with a matching user
-$orders->antiJoinBy($users, 'user_id', 'id'); // orders without one
-```
-
-Keep matching or unmatched left rows with their original keys and order. Duplicate right keys never multiply the output. Only right keys are indexed. Like `joinBy()`, all variants accept callbacks or paths and default the right selector to the left selector.
-
-### crossJoin()
-
-```php
-Collection::make([1, 2])->crossJoin(['a', 'b']);
-// [[1, 'a'], [1, 'b'], [2, 'a'], [2, 'b']]
-```
-
-### multiply()
-
-`Collection::make([1, 2])->multiply(3)` 👉 `[1, 2, 1, 2, 1, 2]`.
+- <a id="merge" name="merge"></a>[merge()](reference/combining.md#merge)
+- <a id="mergerecursive" name="mergerecursive"></a>[mergeRecursive()](reference/combining.md#mergerecursive)
+- <a id="replace--replacerecursive" name="replace--replacerecursive"></a>[replace()](reference/combining.md#replace) · [replaceRecursive()](reference/combining.md#replacerecursive)
+- <a id="concat" name="concat"></a>[concat()](reference/combining.md#concat)
+- <a id="union" name="union"></a>[union()](reference/combining.md#union)
+- <a id="defaults--defaultsrecursive" name="defaults--defaultsrecursive"></a>[defaults()](reference/cleaning.md#defaults) · [defaultsRecursive()](reference/cleaning.md#defaultsrecursive)
+- <a id="combine" name="combine"></a>[combine()](reference/combining.md#combine)
+- <a id="diff" name="diff"></a>[diff()](reference/comparisons.md#diff)
+- <a id="intersect" name="intersect"></a>[intersect()](reference/comparisons.md#intersect)
+- <a id="symmetricdiff" name="symmetricdiff"></a>[symmetricDiff()](reference/comparisons.md#symmetricdiff)
+- <a id="zip--unzip" name="zip--unzip"></a>[zip()](reference/combining.md#zip) · [unzip()](reference/combining.md#unzip)
+- <a id="joinby" name="joinby"></a>[joinBy()](reference/joins.md#joinby)
+- <a id="leftjoinby" name="leftjoinby"></a>[leftJoinBy()](reference/joins.md#leftjoinby)
+- <a id="semijoinby--antijoinby" name="semijoinby--antijoinby"></a>[semiJoinBy()](reference/joins.md#semijoinby) · [antiJoinBy()](reference/joins.md#antijoinby)
+- <a id="crossjoin" name="crossjoin"></a>[crossJoin()](reference/combining.md#crossjoin)
+- <a id="multiply" name="multiply"></a>[multiply()](reference/structure.md#multiply)

@@ -1,138 +1,62 @@
-# Slicing, Chunking & Randomness
+# Slice, page and batch
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Methods](methods.md) · [Run examples](getting-started.md#running-examples)
 
-Keys are preserved unless stated otherwise.
+[Slicing reference](reference/slicing.md) · [Streaming batches](lazy.md#keys-and-memory)
 
-[slice](#slice) · [take / skip](#take--skip) · [forPage](#forpage) · [paginate](#paginate) · [chunk](#chunk) · [chunkWhile](#chunkwhile) · [chunkBy](#chunkby) · [sliding](#sliding) · [split / splitIn](#split--splitin) · [nth](#nth) · [pad](#pad) · [shuffle](#shuffle) · [random](#random)
-
----
-
-### slice()
+## Page through a list
 
 ```php
-slice(int $offset, ?int $length = null, bool $preserveKeys = true): static
+return collection([1, 2, 3])->paginate(2, page: 2);
+// => ['data' => [3], 'total' => 3, 'per_page' => 2, 'current_page' => 2, 'last_page' => 2, 'from' => 3, 'to' => 3]
 ```
+
+Pages start at one. Use `forPage` when the caller only needs items. `slice` takes an offset and optional length. On eager collections, negative `take` selects a suffix. Lazy limits must be non-negative.
+
+## Fixed batches or a fixed number of groups
 
 ```php
-$c->slice(2, 3);
-$c->slice(-3);
-$c->slice(1, preserveKeys: false);
+$sizes = new ArrayObject();
+LazyCollection::range(1, 7)->chunk(3, preserveKeys: false)
+    ->each(fn ($batch) => $sizes->append($batch->count()));
+return $sizes->getArrayCopy();
+// => [3, 3, 1]
 ```
 
-### take / skip
+`chunk` takes the maximum size. `split` and `splitIn` take the desired group count. Compare their [last group sizes](reference/slicing.md#split). `chunkBy` groups consecutive matching keys, so sort first if equal keys are scattered.
+
+## Rolling windows
 
 ```php
-$c->take(3);    // first 3
-$c->take(-2);   // last 2
-$c->skip(10);
+return collection([12, 16, 15])->sliding(2)
+    ->map(fn ($pair) => $pair->last() - $pair->first())->all();
+// => [4, -1]
 ```
 
-### forPage()
+Only complete windows are emitted. Increase the step to skip positions between windows. Use `nth` to sample individual values.
+
+## Reproducible random order
 
 ```php
-$c->forPage(2, 15);  // items 16–30
+return collection([1, 2, 3])->shuffle(new Random\Randomizer(new Random\Engine\Mt19937(42)))->all();
+// => [3, 2, 1]
 ```
 
-### paginate()
+Supply a seeded Randomizer for repeatable test data. `random()` selects a single value while `random(1)` returns a collection.
 
-```php
-paginate(int $perPage, int $page = 1): array
-```
 
-```php
-$users->paginate(15, 2);
-// ['data' => Collection (re-indexed), 'total' => 100, 'per_page' => 15,
-//  'current_page' => 2, 'last_page' => 7, 'from' => 16, 'to' => 30]
-```
+## Quick reference
 
-The page is clamped to `1..last_page`.
-
-### chunk()
-
-```php
-chunk(int $size, bool $preserveKeys = true): static
-```
-
-A collection of collections; `$size < 1` gives an empty collection.
-
-### chunkWhile()
-
-A new chunk starts when `$callback($value, $key, $currentChunk)` returns `false`:
-
-```php
-Collection::make([1, 2, 3, 7, 8, 11])
-    ->chunkWhile(fn($v, $k, $chunk) => $v === $chunk->last() + 1);
-// [[1, 2, 3], [7, 8], [11]]
-```
-
-### chunkBy()
-
-Group consecutive items by a path or a callback `fn($item, $key)`. A new chunk starts when the retrieved value changes under PHP's loose comparison. Each chunk preserves the original item keys.
-
-```php
-$events->chunkBy('meta.status');
-Collection::make([1, 1, 2, 1])->chunkBy(fn($value) => $value)->toArray();
-// [[0 => 1, 1 => 1], [2 => 2], [3 => 1]]
-```
-
-### sliding()
-
-```php
-sliding(int $size = 2, int $step = 1): static
-```
-
-```php
-Collection::make([1, 2, 3, 4])->sliding()->map->values()->toArray();
-// [[1, 2], [2, 3], [3, 4]]
-```
-
-Throws `InvalidArgumentException` when `$size` or `$step` is below 1.
-
-### split / splitIn
-
-```php
-Collection::make(range(1, 10))->split(3);    // sizes 4, 3, 3 (balanced)
-Collection::make(range(1, 10))->splitIn(3);  // sizes 4, 4, 2 (fill first groups)
-```
-
-### nth()
-
-Every `$step`-th item starting at `$offset`, re-indexed: `nth(2)`, `nth(3, 1)`.
-
-### pad()
-
-```php
-Collection::make([1, 2])->pad(4, 0);   // [1, 2, 0, 0]
-Collection::make([1, 2])->pad(-4, 0);  // [0, 0, 1, 2]
-```
-
-### shuffle()
-
-```php
-shuffle(?Random\Randomizer $randomizer = null): static
-```
-
-Pass a `Randomizer` for reproducible or cryptographically secure order:
-
-```php
-use Random\Randomizer;
-use Random\Engine\Mt19937;
-
-$c->shuffle(new Randomizer(new Mt19937(42)));  // same order on every run
-```
-
-### random()
-
-```php
-random(mixed $number = null, bool $preserveKeys = false, ?Random\Randomizer $randomizer = null): mixed
-```
-
-```php
-$c->random();                 // one item
-$c->random(3);                // collection of 3 items
-$c->random(1);                // collection of 1 item
-$c->random(fn($c) => intdiv($c->count(), 2));
-```
-
-Requesting more items than available throws `InvalidArgumentException`.
+- <a id="slice" name="slice"></a>[slice()](reference/slicing.md#slice)
+- <a id="take--skip" name="take--skip"></a>[take()](reference/slicing.md#take) · [skip()](reference/slicing.md#skip)
+- <a id="forpage" name="forpage"></a>[forPage()](reference/slicing.md#forpage)
+- <a id="paginate" name="paginate"></a>[paginate()](reference/slicing.md#paginate)
+- <a id="chunk" name="chunk"></a>[chunk()](reference/slicing.md#chunk)
+- <a id="chunkwhile" name="chunkwhile"></a>[chunkWhile()](reference/slicing.md#chunkwhile)
+- <a id="chunkby" name="chunkby"></a>[chunkBy()](reference/slicing.md#chunkby)
+- <a id="sliding" name="sliding"></a>[sliding()](reference/slicing.md#sliding)
+- <a id="split--splitin" name="split--splitin"></a>[split()](reference/slicing.md#split) · [splitIn()](reference/slicing.md#splitin)
+- <a id="nth" name="nth"></a>[nth()](reference/slicing.md#nth)
+- <a id="pad" name="pad"></a>[pad()](reference/structure.md#pad)
+- <a id="shuffle" name="shuffle"></a>[shuffle()](reference/slicing.md#shuffle)
+- <a id="random" name="random"></a>[random()](reference/slicing.md#random)

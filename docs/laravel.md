@@ -1,15 +1,30 @@
 # Coming from Laravel
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Integrations](integrations.md) · [What's new](whats-new.md)
+
+Keep framework objects at the application boundary. Import the package class under an alias if both classes appear in the same file. Review key handling and named arguments before moving an existing chain.
 
 This guide compares `Collection\Collection` with the methods listed in the [Laravel 13 Collections guide](https://laravel.com/docs/13.x/collections#available-methods).
 
 You can convert between the two collection types in a Laravel application.
 
+```php ignore
+use Collection\Collection as Rows;
+use Illuminate\Support\Collection as LaravelRows;
+
+$rows = Rows::make($laravelCollection);
+$labels = $rows->pluck('name', 'id');
+$frameworkRows = new LaravelRows($labels->all());
+```
+
+This adapter expects an existing Laravel collection. Use `all()` to preserve stored objects and `toArray()` when you want array conversion. Check your model serialization rules before exposing data.
+
+## Try the key semantics in plain PHP
+
 ```php
-$c = Collection::make($laravelCollection);
-$c = Collection::make($eloquentModel);
-$laravelCollection = new \Illuminate\Support\Collection($c->all());
+$rows = collection([['user.id' => 9, 'user' => ['id' => 1]]]);
+return $rows->pluck(Path::of('user.id'))->all();
+// => [9]
 ```
 
 ## Method availability

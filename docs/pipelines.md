@@ -1,161 +1,79 @@
-# Pipelines, Macros & Debugging
+# Pipelines and side effects
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Methods](methods.md) · [Run examples](getting-started.md#running-examples)
 
-- Iterating: [each](#each) · [eachSpread](#eachspread)
-- Pipelines: [pipe](#pipe) · [pipeInto](#pipeinto) · [pipeThrough](#pipethrough) · [tap](#tap)
-- Conditions: [when / unless](#when--unless) · [whenEmpty / whenNotEmpty / unlessEmpty / unlessNotEmpty](#whenempty--whennotempty--unlessempty--unlessnotempty)
-- Validation: [ensure](#ensure)
-- [Higher-order messages](#higher-order-messages)
-- [Macros](#macros)
-- [Debugging](#debugging)
-
----
+[Pipe reference](reference/pipelines.md) · [Conditions](reference/conditions.md) · [Extensions](advanced.md)
 
 ## Iterating
 
-### each()
-
-Return `false` to stop.
-
 ```php
-$users->each(function ($user, $key) {
-    if ($user['banned']) {
-        return false;
-    }
-    notify($user);
+$seen = [];
+collection([1, 2, 3])->each(function ($n) use (&$seen) {
+    $seen[] = $n;
+    return $n < 2;
 });
+return $seen;
+// => [1, 2]
 ```
 
-### eachSpread()
-
-Each item is spread into arguments; the key comes last:
-
-```php
-Collection::make([['Alice', 30], ['Bob', 25]])
-    ->eachSpread(fn($name, $age) => print "$name is $age\n");
-```
-
----
+Return false to stop. Use `map` for producing new values. Use `eachSpread` when each row is a tuple of arguments.
 
 ## Pipelines
 
-### pipe()
-
-Pass the collection to a callback and return its result: `$total = $cart->pipe(fn($c) => $c->sum('price'))`.
-
-### pipeInto()
-
-`new $class($collection)`: `$cart->pipeInto(CartPresenter::class)`.
-
-### pipeThrough()
-
 ```php
-$result = $users->pipeThrough([
-    fn($c) => $c->where('active', true),
-    fn($c) => $c->sortBy('name'),
-    fn($c) => $c->values(),
-]);
+$log = new ArrayObject();
+$total = collection([1, 2])->tap(fn ($c) => $log->append($c->count()))->sum();
+return [$log[0], $total];
+// => [2, 3]
 ```
 
-### tap()
-
-Run a side effect and keep chaining:
-
-```php
-$users->where('active', true)
-    ->tap(fn($c) => $logger->info("{$c->count()} active users"))
-    ->sortBy('name');
-```
-
----
+`tap` inspects the current collection and keeps it in the pipeline. `pipe` returns the callback result. `pipeThrough` passes that result to the next function. `pipeInto` constructs an object with the collection.
 
 ## Conditions
 
-### when / unless
-
 ```php
-when(mixed $value = null, ?callable $callback = null, ?callable $default = null): static
+return collection([1])->when(true, fn ($c) => $c->push(2))->all();
+// => [1, 2]
 ```
 
-The condition may be any value or a `Closure` receiving the collection. Callbacks receive `($collection, $value)`. A collection returned by the callback continues the chain; anything else keeps the current collection.
-
-```php
-$users->when($onlyActive, fn($c) => $c->where('active', true));
-$users->when($request['sort'] ?? null, fn($c, $field) => $c->sortBy($field));
-$users->when(fn($c) => $c->count() > 100, fn($c) => $c->take(100));
-$users->unless($isAdmin, fn($c) => $c->except('*.email'));
-```
-
-### whenEmpty / whenNotEmpty / unlessEmpty / unlessNotEmpty
-
-```php
-$results->whenEmpty(fn($c) => $c->push('Nothing found'));
-```
-
----
+`when` runs its callback for a truthy condition. `unless` inverts the decision. Supply a fallback callback for the other branch. Returning a compatible collection changes the rest of the chain. For a scalar result use `pipe`.
 
 ## Validation
 
-### ensure()
-
-```php
-ensure(string|array $types): static
-```
-
-Throws `UnexpectedValueException` unless every item matches one of the types: `int`, `float`, `string`, `bool`, `array`, `null`, `numeric`, `scalar`, `object`, `callable`, `iterable`, `countable`, `mixed`, or a class/interface name.
-
-```php
-$ids->ensure('int');
-$amounts->ensure(['int', 'float']);
-$users->ensure(User::class);
-```
-
----
+`ensure` checks each value against the requested type or list of types. It throws `UnexpectedValueException` on a mismatch. It does not convert values. Use [cast](reshaping.md#cast) for conversions.
 
 ## Higher-order messages
 
-A shortcut for the most common callbacks. Property access reads a [path](paths.md) from every item; method calls are forwarded to every item.
-
 ```php
-$users->map->name;               // $users->map(fn($u) => $u['name'])
-$users->sum->{'stats.score'};
-$users->filter->active;
-$users->sortBy->age;
-$users->each->notify($message);  // $user->notify($message) on objects
+return collection([['qty' => 2], ['qty' => 4]])->sum->qty;
+// => 6
 ```
 
-Available for: `average`, `avg`, `contains`, `countBy`, `doesntContain`, `each`, `every`, `filter`, `first`, `flatMap`, `groupBy`, `keyBy`, `last`, `map`, `mapBy`, `max`, `maxBy`, `min`, `minBy`, `partition`, `percentage`, `product`, `reject`, `skipUntil`, `skipWhile`, `some`, `sortBy`, `sortByDesc`, `sum`, `takeUntil`, `takeWhile`, `unique`.
-
-Register your own with `Collection::proxy('methodName')`.
-
----
+A registered proxy delegates property access to each item. Use an explicit callback for more complex calculations.
 
 ## Macros
 
-Add methods at runtime. Closures are bound to the collection, so `$this` works:
-
 ```php
-Collection::macro('toUpper', function () {
-    return $this->map(strtoupper(...));
-});
-
-Collection::make(['a', 'b'])->toUpper()->all();  // ['A', 'B']
+Collection::macro('doubleTotal', fn () => 2 * $this->sum());
+return collection([2, 3])->doubleTotal();
+// => 10
 ```
 
-- Subclasses inherit macros and may override them; macros registered on a subclass never leak to the parent.
-- Static closures and first-class callables work too: `Collection::macro('upperFirst', ucfirst(...))`.
-- `Collection::mixin(new MyMixin())` registers every public/protected method of an object (each must return a `Closure`); pass `replace: false` to keep existing macros.
-- `Collection::hasMacro('toUpper')`, `Collection::flushMacros()`.
-
----
+Registrations affect the class for the rest of the process. See [worker and test isolation](advanced.md#macros).
 
 ## Debugging
 
-```php
-$users->where('active', true)->dump()->sortBy('name');  // dump and keep chaining
-$users->dump($extra, $values);                          // dump additional values too
-$users->dd();                                            // dump and stop
-```
+`dump` shows the current items and continues. `dd` terminates execution. Install Symfony VarDumper for formatted output. Keep secrets out of diagnostics with [redact](reference/cleaning.md#redact).
 
-Uses Symfony VarDumper's `dump()`/`dd()` when available, `var_dump()` otherwise.
+
+## Quick reference
+
+- <a id="each" name="each"></a>[each()](reference/mapping.md#each)
+- <a id="eachspread" name="eachspread"></a>[eachSpread()](reference/mapping.md#eachspread)
+- <a id="pipe" name="pipe"></a>[pipe()](reference/pipelines.md#pipe)
+- <a id="pipeinto" name="pipeinto"></a>[pipeInto()](reference/pipelines.md#pipeinto)
+- <a id="pipethrough" name="pipethrough"></a>[pipeThrough()](reference/pipelines.md#pipethrough)
+- <a id="tap" name="tap"></a>[tap()](reference/pipelines.md#tap)
+- <a id="when--unless" name="when--unless"></a>[when()](reference/conditions.md#when) · [unless()](reference/conditions.md#unless)
+- <a id="whenempty--whennotempty--unlessempty--unlessnotempty" name="whenempty--whennotempty--unlessempty--unlessnotempty"></a>[whenEmpty()](reference/conditions.md#whenempty) · [whenNotEmpty()](reference/conditions.md#whennotempty) · [unlessEmpty()](reference/conditions.md#unlessempty) · [unlessNotEmpty()](reference/conditions.md#unlessnotempty)
+- <a id="ensure" name="ensure"></a>[ensure()](reference/pipelines.md#ensure)

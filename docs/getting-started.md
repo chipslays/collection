@@ -1,117 +1,91 @@
-# Getting Started
+# Getting started
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Methods](methods.md) · [Run examples](getting-started.md#running-examples)
 
-- [Installation](#installation)
-- [Creating a collection](#creating-a-collection)
-- [Conventions](#conventions)
-  - [New collection or in place?](#new-collection-or-in-place)
-  - [Keys are preserved](#keys-are-preserved)
-  - [Callbacks](#callbacks)
-  - [Conditions (where-style arguments)](#conditions-where-style-arguments)
-  - [Missing paths read as null](#missing-paths-read-as-null)
-- [Exceptions](#exceptions)
-- [PHPDoc types](#phpdoc-types)
-- [Extending the class](#extending-the-class)
-
----
+Turn a list of orders into a report in a few steps. Choose `Collection` when your working set fits in memory and you need random access, joins or sorting. Choose [LazyCollection](lazy.md) when input arrives over time or a small preview is enough.
 
 ## Installation
 
-Requires **PHP 8.4+**, JSON and mbstring. No other Composer packages are required at runtime.
+Use PHP 8.4 or newer in the 8.x series with JSON and mbstring. Run this in the directory containing your Composer project.
 
-```bash
+```sh
 composer require collection/collection
 ```
 
----
+For a source checkout of 2.1.0, use `composer install` in the checkout. Examples marked 2.1.0 require that version or later. Check your installed version with `composer show collection/collection`.
+
+## Running examples
+
+Save this bootstrap as `example.php` next to `vendor/`. Append one example at a time. Each example returns its result, so the runner below prints even false, null and empty arrays.
+
+```php ignore
+<?php
+declare(strict_types=1);
+
+require __DIR__.'/vendor/autoload.php';
+
+use Collection\Collection;
+use Collection\LazyCollection;
+use Collection\Path;
+```
+
+```sh
+php -r "var_export(require 'example.php');"
+```
+
+The `// =>` line shows the expected value in short PHP notation. Nested collections are displayed as arrays and line breaks as `\n`. A framework with Composer already loaded only needs the relevant imports. Skip any repeated import from a homepage demo.
+
+## Your first pipeline
+
+```php
+$orders = collection([
+    ['paid' => true, 'currency' => 'EUR', 'cents' => 150],
+    ['paid' => false, 'currency' => 'EUR', 'cents' => 300],
+    ['paid' => true, 'currency' => 'USD', 'cents' => 90],
+]);
+return $orders->where('paid')->groupBy('currency')
+    ->map(fn ($group) => $group->sum('cents'))->all();
+// => ['EUR' => 150, 'USD' => 90]
+```
+
+Read from left to right. `where` tests each row, `groupBy` builds a collection for each currency, then `map` converts each group to a total. A missing currency would become an empty-string key. Validate identifiers before reporting.
 
 ## Creating a collection
 
-```php
-use Collection\Collection;
-
-$c = new Collection(['apple', 'banana']);
-$c = Collection::make(['apple', 'banana']);
-$c = collection(['apple', 'banana']);          // global helper, same as make()
-```
-
-The constructor accepts arrays, other collections, `Arrayable`, `Traversable`, `JsonSerializable`, objects with a public `toArray()` callable without arguments (Laravel collections, Eloquent models…), `null` (empty collection) or a single value (wrapped into an array).
-
-If a declared `toArray()` is inaccessible or requires arguments, conversion uses the object's public properties. Iterables are materialized with their keys, so later entries replace earlier entries with the same key.
-
-### make()
+Use `collection($items)` for a short local expression or `Collection::make($items)` to make the class explicit. Iterables are consumed immediately. Use `wrap` to put a single scalar in a collection, `fromJson` to require a JSON array or object, and `range` or `times` for generated input.
 
 ```php
-Collection::make(mixed $items = [], string $wildcard = '*', string $delimiter = '.'): static
+return Collection::wrap('php')->all();
+// => ['php']
 ```
-
-Same as the constructor, but a string holding a JSON **array or object** is decoded:
-
-```php
-Collection::make('{"user": {"name": "Alice"}}')->get('user.name'); // 'Alice'
-Collection::make('hello')->all();                                  // ['hello']
-```
-
-### fromJson()
-
-```php
-Collection::fromJson(string $json, int $depth = 512, int $flags = 0, string $wildcard = '*', string $delimiter = '.'): static
-```
-
-`$depth` and `$flags` are passed to `json_decode()`; `JSON_THROW_ON_ERROR` is always on. JSON that is not an array or object throws `InvalidArgumentException`.
-
-```php
-Collection::fromJson($json, flags: JSON_BIGINT_AS_STRING);
-```
-
-### wrap(), unwrap(), empty()
-
-```php
-Collection::wrap('hello');        // ['hello']
-Collection::wrap(null);           // []
-Collection::wrap($collection);    // a copy with the same wildcard and delimiter
-Collection::unwrap($collection);  // the plain array; any other value is returned unchanged
-Collection::empty();
-```
-
-### times(), range()
-
-```php
-Collection::times(3);                   // [1, 2, 3]
-Collection::times(3, fn($i) => $i * 2); // [2, 4, 6]
-Collection::range(1, 5);                // [1, 2, 3, 4, 5]
-Collection::range(0, 1, 0.25);          // [0, 0.25, 0.5, 0.75, 1.0]
-Collection::range('a', 'e');            // ['a', 'b', 'c', 'd', 'e']
-```
-
----
 
 ## Conventions
 
-### New collection or in place?
+### New collection or in-place
 
-Every method that transforms data returns a **new** collection and leaves the original untouched.
-
-These methods change the collection **in place** (and return it for chaining, unless they return a removed value):
-
-`set`, `put`, `forget`, `remove`, `pull`, `getOrPut`, `push`, `add`, `prepend`, `unshift`, `pop`, `shift`, `splice`, `transform`, `clear`, and `$c[...] = ` / `unset($c[...])`.
-
-### Keys are preserved
-
-Like Laravel, filtering, sorting and slicing keep the original keys. Call `values()` when you need a list:
+`map`, `filter`, `sortBy` and `values` return another collection. Assign or return the result. `set`, `put`, `getOrPut`, `forget`, `remove`, `pull`, `push`, `add`, `prepend`, `unshift`, `pop`, `shift`, `splice`, `clear`, `transform` and bracket writes can change the receiver. `escapeWhenCastingToString` changes its string conversion setting. A callback can always mutate an object it receives.
 
 ```php
-Collection::make([1, 2, 3, 4])->filter(fn($n) => $n % 2 === 0)->all();           // [1 => 2, 3 => 4]
-Collection::make([1, 2, 3, 4])->filter(fn($n) => $n % 2 === 0)->values()->all(); // [2, 4]
+$c = collection([1]);
+$copy = $c->copy()->push(2);
+return [$c->all(), $copy->all()];
+// => [[1], [1, 2]]
 ```
 
-### Callbacks
+<a id="keys-are-preserved" name="keys-are-preserved"></a>
 
-Callbacks receive `($value, $key)`.
+<a id="callbacks" name="callbacks"></a>
 
-- **Strings are never treated as callables.** `sum('count')` sums the `count` field, `contains('trim')` looks for the string `'trim'`. Pass a closure or a first-class callable (`strlen(...)`) when you mean a function.
-- **Built-in PHP functions receive only the value.** `map('trim')`, `map(intval(...))`, `filter(is_numeric(...))` are safe even though the key would otherwise be passed as a second argument.
+### Keys and callbacks
+
+Most row callbacks receive the value followed by its key. `mapKeys` reverses that order. A reduction receives the carry first. Numeric keys can have gaps after filtering. Call `values()` at the boundary where a list is required.
+
+```php
+return collection([3 => 2])->map(fn ($n, $key) => $n * $key)->all();
+// => [3 => 6]
+```
+
+<a id="missing-paths-read-as-null" name="missing-paths-read-as-null"></a>
 
 ### Conditions (where-style arguments)
 
@@ -126,55 +100,30 @@ Callbacks receive `($value, $key)`.
 
 An unknown operator throws `InvalidArgumentException`.
 
-### Missing paths read as null
-
-Inside items, a path that does not exist reads as `null`, exactly like Laravel's `data_get()`. So `whereNull('deleted_at')` also matches items without that key, and `groupBy('role')` puts items without a role under the `''` key.
-
----
-
 ## Exceptions
 
 | Exception | Thrown by | Extends |
 |---|---|---|
-| `Collection\Exceptions\ItemNotFoundException` | `sole()`, `firstOrFail()`, `getOrFail()`, `remapStrict()` | `UnderflowException` 👉 `RuntimeException` |
-| `Collection\Exceptions\MultipleItemsFoundException` | `sole()` (has `getCount()`) | `OverflowException` 👉 `RuntimeException` |
+| `Collection\Exceptions\ItemNotFoundException` | `sole()`, `firstOrFail()`, `getOrFail()`, `remapStrict()` | `UnderflowException` → `RuntimeException` |
+| `Collection\Exceptions\MultipleItemsFoundException` | `sole()` (has `getCount()`) | `OverflowException` → `RuntimeException` |
 | `InvalidArgumentException` | invalid or duplicate `keyByOrFail()` key, conflicting `remapStrict()` targets, invalid strict cast, bad operator, bad pattern, invalid sizes/steps, bad wildcard/delimiter, scalar JSON | |
 | `UnexpectedValueException` | `ensure()`, `reduceSpread()` | |
 | `JsonException` | invalid JSON in `make()`/`fromJson()`/`toJson()` | |
 
----
+For CSV, catch `Collection\Exceptions\CsvException` around iteration. See [recovery options](lazy.md#handling-uneven-records).
 
 ## PHPDoc types
 
-`Collection<TKey, TValue>` describes the keys and values in a collection. PHPStan and editors can infer both types when `make()` or `collection()` receives a typed array or iterable.
-
-```php
-/** @var array<string, User> $usersById */
-$users = Collection::make($usersById);
-$first = $users->first();                    // User|null
-$active = $users->filter(fn ($user) => $user->active);
-$names = $active->map(fn ($user) => $user->name);
-$allNames = $names->all();                   // array<string, string>
-```
-
-`filter()` keeps the original types, `map()` changes the value type, and iteration preserves both types. Inputs such as JSON strings use `array-key` and `mixed` for their key and value types.
+`Collection<TKey, TValue>` describes keys and values. With an input typed as `array<string, User>`, a filter preserves both types. Mapping users to names changes the value type to string. Reindexing with `values()` changes keys to integers.
 
 ## Extending the class
 
-Methods create new instances with `new static($items, $wildcard, $delimiter)`, so a subclass must keep that constructor signature:
+Read [custom casters, macros and subclass rules](advanced.md). For exact parameter names see the [method index](methods.md).
 
-```php
-class UserCollection extends Collection
-{
-    public function active(): static
-    {
-        return $this->where('active', true);
-    }
-}
 
-UserCollection::make($users)->active()->sortBy('name'); // still a UserCollection
-```
+## Quick reference
 
-`toBase()` turns any subclass back into a plain `Collection`.
-
-Overrides of path methods such as `get()` and `set()` must accept all types in the parent signature, including [`Collection\Path`](paths.md#literal-path-objects).
+- <a id="make" name="make"></a>[make()](reference/creation.md#make)
+- <a id="fromjson" name="fromjson"></a>[fromJson()](reference/creation.md#fromjson)
+- <a id="wrap-unwrap-empty" name="wrap-unwrap-empty"></a>[wrap()](reference/creation.md#wrap) · [unwrap()](reference/creation.md#unwrap) · [empty()](reference/creation.md#empty)
+- <a id="times-range" name="times-range"></a>[times()](reference/creation.md#times) · [range()](reference/creation.md#range)

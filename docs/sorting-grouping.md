@@ -1,137 +1,75 @@
-# Sorting & Grouping
+# Sort, group and index
 
-[👈 Documentation](README.md)
+[Docs](README.md) · [Methods](methods.md) · [Run examples](getting-started.md#running-examples)
 
-Sorting returns a new collection and preserves keys. `$options` accepts the native `SORT_*` flags (`SORT_NUMERIC`, `SORT_STRING`, `SORT_NATURAL`, `SORT_FLAG_CASE`, `SORT_LOCALE_STRING`).
-
-- Sorting: [sort](#sort) · [sortDesc](#sortdesc) · [sortBy](#sortby) · [sortByDesc](#sortbydesc) · [sortKeys / sortKeysDesc](#sortkeys--sortkeysdesc) · [sortKeysUsing / ksort](#sortkeysusing--ksort)
-- Grouping: [groupBy](#groupby) · [keyBy / mapBy](#keyby--mapby) · [keyByOrFail](#keybyorfail) · [pivot](#pivot) · [countBy](#countby) · [partition](#partition)
-
----
+[Sorting](reference/sorting.md) · [Grouping](reference/grouping.md)
 
 ## Sorting
 
-### sort()
-
 ```php
-sort(callable|int|null $callback = null): static
+$rows = collection([['name' => 'Zoe', 'score' => 4], ['name' => 'Ada', 'score' => 4]]);
+return $rows->sortBy(['score' => 'desc', 'name'])->pluck('name')->all();
+// => ['Ada', 'Zoe']
 ```
 
-```php
-$c->sort();                               // asort()
-$c->sort(SORT_NATURAL | SORT_FLAG_CASE);  // 'img2' before 'IMG10'
-$c->sort(fn($a, $b) => $a <=> $b);        // uasort()
-```
-
-### sortDesc()
+Sorting retains original keys. Reindex before sending a JSON list. For a single criterion, a callback extracts the value. In a multi-criterion list a comparison callback receives two rows and returns a negative number, zero or a positive number.
 
 ```php
-sortDesc(callable|int $options = SORT_REGULAR): static
+return collection(['b' => 1, 'A' => 2])->sortKeysUsing('strcasecmp')->all();
+// => ['A' => 2, 'b' => 1]
 ```
-
-A comparator is reversed for you.
-
-### sortBy()
-
-```php
-sortBy(mixed $callback, int $options = SORT_REGULAR, bool $descending = false): static
-```
-
-Sort by a path, by a callback returning the sort value, or by several criteria. Missing paths sort as `null`.
-
-```php
-$users->sortBy('name');
-$users->sortBy('profile.age', descending: true);
-$files->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE);
-$users->sortBy(fn($u) => strlen($u['name']));
-```
-
-Several criteria - each entry is a path (ascending), `[path, 'asc'|'desc']`, `path => 'asc'|'desc'`, or a comparator `fn($a, $b)`:
-
-```php
-$products->sortBy(['category', 'price' => 'desc']);
-$products->sortBy([['category', 'asc'], ['price', 'desc']]);
-$products->sortBy([fn($a, $b) => $a['rank'] <=> $b['rank'], 'name']);
-```
-
-### sortByDesc()
-
-`sortBy($callback, $options, descending: true)`; with an array every criterion is descending.
-
-### sortKeys / sortKeysDesc
-
-```php
-sortKeys(int $options = SORT_REGULAR, bool $descending = false): static
-sortKeysDesc(int $options = SORT_REGULAR): static
-```
-
-### sortKeysUsing / ksort
-
-```php
-$c->sortKeysUsing('strnatcasecmp');
-$c->ksort();                  // sortKeys()
-$c->ksort(SORT_NATURAL);      // sortKeys(SORT_NATURAL)
-$c->ksort(fn($a, $b) => ...); // sortKeysUsing()
-```
-
----
 
 ## Grouping
 
-### groupBy()
-
 ```php
-groupBy(mixed $groupBy, bool $preserveKeys = false): static
+$orders = collection([
+    ['paid' => true, 'currency' => 'EUR', 'cents' => 150],
+    ['paid' => false, 'currency' => 'EUR', 'cents' => 300],
+    ['paid' => true, 'currency' => 'USD', 'cents' => 90],
+]);
+return $orders->where('paid')->groupBy('currency')
+    ->map(fn ($group) => $group->sum('cents'))->all();
+// => ['EUR' => 150, 'USD' => 90]
 ```
 
-Groups into sub-collections by a path or a callback.
+`groupBy` can take several levels. A row whose group value is an array can enter several groups. Pass `preserveKeys: true` to retain source keys inside each group. `countBy` avoids storing the groups when counts are enough.
+
+## Prevent index collisions
 
 ```php
-$users->groupBy('role');
-$users->groupBy(fn($u) => $u['age'] >= 18 ? 'adult' : 'minor');
-$users->groupBy('role', preserveKeys: true);
+try {
+    collection([['id' => 1], ['id' => '1']])->keyByOrFail('id');
+} catch (InvalidArgumentException $error) {
+    return 'duplicate';
+}
+// => 'duplicate'
 ```
 
-- **Several levels** - pass an array: `groupBy(['country', 'city'])`.
-- **Many groups per item** - when the group value is an array, the item joins every group: `$posts->groupBy('tags')`.
-- **Keys** are normalised: `null` 👉 `''`, `true`/`false` 👉 `1`/`0`, enums 👉 their value, `Stringable` 👉 string.
+`keyBy` deliberately keeps the last row for each key. PHP treats the string `'1'` and integer `1` as the same array key. Use `keyByOrFail` when a duplicate signals invalid input.
 
-### keyBy / mapBy
-
-Key items by a path or callback; later items win on duplicates. `mapBy()` is an alias.
+## Build a matrix
 
 ```php
-$byId = $users->keyBy('id');
-$byEmail = $users->keyBy(fn($u) => strtolower($u['email']));
+$rows = collection([
+    ['city' => 'Oslo', 'sku' => 'A', 'qty' => 2],
+    ['city' => 'Oslo', 'sku' => 'A', 'qty' => 3],
+]);
+return $rows->pivot('city', 'sku', 'qty')->all();
+// => ['Oslo' => ['A' => 5]]
 ```
 
-### keyByOrFail()
 
-`$users->keyByOrFail('id')` accepts a path or a callback. Every key must be an integer or string. Missing, null, invalid or duplicate keys throw `InvalidArgumentException`. Duplicate errors include both original row keys. PHP array keys determine uniqueness, so `7` and `'7'` collide while `'07'` stays distinct.
+## Quick reference
 
-### pivot()
-
-```php
-$sales->pivot('country', 'month'); // count records
-$sales->pivot('country', 'month', 'total'); // sum totals
-$sales->pivot('country', 'month', 'total', fn ($cell) => $cell->avg());
-```
-
-The result is a collection of associative arrays, keyed by row and then column. Only observed cells appear. Row, column and value selectors accept paths or callbacks. Keys follow `keyBy()` normalization. A custom aggregate receives a collection of the cell's values, or its entire records when the value selector is null.
-
-### countBy()
-
-```php
-$c->countBy();                                        // ['a' => 2, 'b' => 1]
-$users->countBy('role');                              // ['admin' => 2, 'editor' => 5]
-$users->countBy(fn($u) => substr($u['email'], strpos($u['email'], '@') + 1));
-```
-
-### partition()
-
-Split into `[passing, failing]` collections (keys preserved). Accepts where-style arguments:
-
-```php
-[$admins, $others] = $users->partition('role', 'admin');
-[$adults, $minors] = $users->partition('age', '>=', 18);
-```
+- <a id="sort" name="sort"></a>[sort()](reference/sorting.md#sort)
+- <a id="sortdesc" name="sortdesc"></a>[sortDesc()](reference/sorting.md#sortdesc)
+- <a id="sortby" name="sortby"></a>[sortBy()](reference/sorting.md#sortby)
+- <a id="sortbydesc" name="sortbydesc"></a>[sortByDesc()](reference/sorting.md#sortbydesc)
+- <a id="sortkeys--sortkeysdesc" name="sortkeys--sortkeysdesc"></a>[sortKeys()](reference/sorting.md#sortkeys) · [sortKeysDesc()](reference/sorting.md#sortkeysdesc)
+- <a id="sortkeysusing--ksort" name="sortkeysusing--ksort"></a>[sortKeysUsing()](reference/sorting.md#sortkeysusing) · [ksort()](reference/sorting.md#ksort)
+- <a id="groupby" name="groupby"></a>[groupBy()](reference/grouping.md#groupby)
+- <a id="keyby--mapby" name="keyby--mapby"></a>[keyBy()](reference/grouping.md#keyby) · [mapBy()](reference/grouping.md#mapby)
+- <a id="keybyorfail" name="keybyorfail"></a>[keyByOrFail()](reference/grouping.md#keybyorfail)
+- <a id="pivot" name="pivot"></a>[pivot()](reference/grouping.md#pivot)
+- <a id="countby" name="countby"></a>[countBy()](reference/grouping.md#countby)
+- <a id="partition" name="partition"></a>[partition()](reference/filtering.md#partition)
