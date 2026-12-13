@@ -4,7 +4,7 @@
 
 Mapping and reshaping methods return a new collection. Callbacks generally receive `($value, $key)`. Keys are preserved unless stated otherwise.
 
-- Mapping: [map](#map) · [mapWithKeys](#mapwithkeys) · [mapToDictionary / mapToGroups](#maptodictionary--maptogroups) · [mapKeys](#mapkeys) · [mapKeysRecursive](#mapkeysrecursive) · [mapSpread](#mapspread) · [mapInto](#mapinto) · [flatMap](#flatmap) · [filterMap](#filtermap)
+- Mapping: [map](#map) · [mapWithKeys](#mapwithkeys) · [mapToDictionary / mapToGroups](#maptodictionary--maptogroups) · [mapKeys](#mapkeys) · [mapKeysRecursive](#mapkeysrecursive) · [mapSpread](#mapspread) · [mapInto](#mapinto) · [flatMap](#flatmap) · [compact / compactRecursive](#compact--compactrecursive) · [expand](#expand) · [filterMap](#filtermap)
 - Paths inside items: [mapPath](#mappath) · [evolve](#evolve) · [pluck](#pluck) · [select](#select) · [only / except](#only--except)
 - Reshaping: [flatten](#flatten) · [collapse / collapseWithKeys](#collapse--collapsewithkeys) · [dot / undot](#dot--undot) · [flip](#flip) · [reverse](#reverse) · [transpose](#transpose) · [toTree](#totree)
 - Folding: [reduce](#reduce) · [reduceWithKeys](#reducewithkeys) · [reduceInto](#reduceinto) · [reduceSpread](#reducespread) · [scan](#scan)
@@ -67,6 +67,38 @@ Collection::make([[1, 2], [3, 4]])->mapSpread(fn($a, $b) => $a + $b);  // [3, 7]
 $rows->mapInto(UserDto::class);
 Collection::make(['active', 'banned'])->mapInto(Status::class);
 ```
+
+### compact / compactRecursive
+
+New in 2.1.0. Remove only `null`, preserving original keys, `false`, zeros, empty strings and empty arrays. `compactRecursive()` also visits arrays and nested collections, preserves nested collection settings and rejects cyclic branches. Other objects are left alone.
+
+```php
+$items = collection([null, false, 0, ['name' => null]]);
+$items->compact()->all();          // [1 => false, 2 => 0, 3 => ['name' => null]]
+$items->compactRecursive()->all(); // [1 => false, 2 => 0, 3 => []]
+```
+
+Use `values()` to reindex the outer result. To treat nulls as missing when supplying [defaults](combining.md#defaults--defaultsrecursive), compact first.
+
+### expand()
+
+New in 2.1.0. Expand one iterable field inside each row, keeping the rest of the row and replacing the selected field with one child at a time.
+
+```php
+$orders = collection([
+    ['id' => 1, 'items' => ['tea', 'coffee']],
+    ['id' => 2, 'items' => []],
+]);
+
+$orders->expand('items', preserveEmpty: true)->all();
+// [
+//     ['id' => 1, 'items' => 'tea'],
+//     ['id' => 1, 'items' => 'coffee'],
+//     ['id' => 2, 'items' => []],
+// ]
+```
+
+Accepts a single path such as `order.items`, an integer, literal segments or a `Path`. Wildcards and non-null scalar fields throw `InvalidArgumentException`. Missing, null and empty fields yield no rows by default. With `preserveEmpty: true` the original row passes through once. A null **inside** a list is a real child and produces a row. Output keys start at zero. Child keys are discarded and values retain iteration order. Objects along the write path are cloned.
 
 ### flatMap()
 

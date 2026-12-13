@@ -1,12 +1,23 @@
 # Changelog
 
-## 2.0.1 (unreleased)
+## 2.1.0
+
+Stream large inputs with `LazyCollection`, build reusable paths and reshape nested records. Both eager and lazy collections support the same path syntax.
+
+### Upgrading from 2.0.0
+
+- If you override `cast()`, update its first parameter to accept `string|int|array|Path`. PHP rejects narrower overrides when loading the subclass.
+- Check `remapStrict()` targets for overlaps such as `x` and `x.y`. They now throw `InvalidArgumentException` before reading any rows. Use distinct targets or ordinary `remap()` when ordered overwrites are intentional.
+- Check custom macros and subclasses for names that now have built-in implementations.
 
 ### Added
 
+- `LazyCollection`, `Collection::lazy()` and replayable streams with `remember()`.
+- `compact()` and `compactRecursive()` remove only nulls and preserve keys.
+- `defaults()` and `defaultsRecursive()` fill missing keys without overwriting explicit nulls.
+- `expand()` emits one row for each child at a nested path.
 - Reusable queries with `Path::parse()`, `key()`, `append()`, `wildcard()`, `recursive()` and `isLiteral()`.
 - `getMany()`, `whereHas()`, `mapKeysRecursive()`, `redact()`, `diffPaths()`, `pivot()`, `leftJoinBy()`, `semiJoinBy()` and `antiJoinBy()`.
-- `LazyCollection`, `Collection::lazy()` and replayable streams with `remember()`.
 - `getOrFail()`, `wherePresent()` and `whereMissing()` distinguish missing paths from stored nulls.
 - `keyByOrFail()` rejects invalid and duplicate array keys, including collisions between integer and numeric string keys.
 - Named `strict_int` and `strict_bool` casters.
@@ -14,8 +25,7 @@
 
 ### Changed
 
-- Single-path `cast()` now accepts `Path`. Subclasses overriding `cast()` must also accept the wider first parameter type.
-- `remapStrict()` rejects overlapping target paths before reading any rows. Use distinct targets or ordinary `remap()` when ordered overwrites are intentional.
+- Single-path `cast()` accepts reusable `Path` objects.
 - Large strict membership filters index scalar candidates. Recursive wildcard traversal yields nodes incrementally.
 
 ### Fixed

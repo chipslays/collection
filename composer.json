@@ -1,9 +1,9 @@
 {
     "name": "collection/collection",
-    "description": "Query, transform and combine nested data in PHP with fluent collections, dot notation and wildcard paths. No package dependencies.",
+    "description": "Fluent PHP collections for arrays, objects and streams. Access nested fields with dot notation and wildcards, or process generators lazily.",
     "type": "library",
     "license": "MIT",
-    "keywords": ["collection", "collections", "laravel", "laravel-collection", "illuminate", "dot-notation", "wildcard", "array", "arr", "data-get", "data-set", "fluent", "zero-dependencies", "php8", "helpers", "utils", "utility", "data", "list", "collect", "iterable", "json", "sort", "filter", "map", "pluck", "group-by"],
+    "keywords": ["collection", "collections", "lazy-collection", "generator", "streaming", "laravel", "laravel-collection", "illuminate", "dot-notation", "wildcard", "array", "data-get", "data-set", "fluent", "zero-dependencies", "php8", "collect", "iterable", "json", "sort", "filter", "map", "pluck", "group-by"],
     "homepage": "https://github.com/chipslays/collection",
     "support": {
         "issues": "https://github.com/chipslays/collection/issues",
@@ -64,6 +64,8 @@
         "verify": ["@lint", "@analyse", "@test"]
     },
     "scripts-descriptions": {
+        "bench": "Measure collection timings and peak memory",
+        "bench:lazy": "Process one million records under a 32 MiB memory limit",
         "test": "Run the Pest test suite",
         "analyse": "Run PHPStan static analysis",
         "lint": "Check code style with Pint (no changes)",

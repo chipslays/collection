@@ -2,7 +2,7 @@
 
 [Documentation](README.md)
 
-Available in **2.0.1** (unreleased).
+Available since **2.1.0**.
 
 Use `Collection\LazyCollection` when a source may be large, expensive or infinite. Supply a closure that opens the source and yields records. The closure runs when a consumer requests the first record.
 
@@ -56,6 +56,9 @@ $preview = $cached->take(5)->values()->all(); // reuses the first row
 
 | Methods | Behavior |
 |---|---|
+| [`compact` / `compactRecursive`](transforming.md#compact--compactrecursive) | Drop nulls as records arrive. Recursive cleanup works on one record at a time. |
+| [`defaults` / `defaultsRecursive`](combining.md#defaults--defaultsrecursive) | Apply defaults by source key. The finite fallback is cached on first use. Unseen keys are emitted after the source ends. |
+| [`expand`](transforming.md#expand) | Stream parents and their children. `take()` can stop inside a child generator. |
 | `map`, `filterMap`, `mapPath`, `cast`, `remap`, `remapStrict` | Transform one item at a time using [the same paths](paths.md) and [casters](reshaping.md) as Collection. A row error surfaces when it is reached. |
 | `flatMap`, `collapse` | Stream inner iterables in order with fresh integer keys. Each inner value must be iterable. |
 | `filter`, `reject`, `where`, `whereStrict`, `whereHas`, `whereNull`, `whereNotNull`, `wherePresent`, `whereMissing` | Preserve keys. Two-argument `filter` and `reject` compare strictly. Two-argument `where` compares loosely. |

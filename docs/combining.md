@@ -4,7 +4,7 @@
 
 Every method accepts arrays, collections and any iterable, and returns a new collection.
 
-[merge](#merge) · [mergeRecursive](#mergerecursive) · [replace / replaceRecursive](#replace--replacerecursive) · [concat](#concat) · [union](#union) · [combine](#combine) · [diff…](#diff) · [intersect…](#intersect) · [symmetricDiff](#symmetricdiff) · [zip / unzip](#zip--unzip) · [joinBy](#joinby) · [leftJoinBy](#leftjoinby) · [semiJoinBy / antiJoinBy](#semijoinby--antijoinby) · [crossJoin](#crossjoin) · [multiply](#multiply)
+[merge](#merge) · [mergeRecursive](#mergerecursive) · [replace / replaceRecursive](#replace--replacerecursive) · [concat](#concat) · [union](#union) · [defaults / defaultsRecursive](#defaults--defaultsrecursive) · [combine](#combine) · [diff…](#diff) · [intersect…](#intersect) · [symmetricDiff](#symmetricdiff) · [zip / unzip](#zip--unzip) · [joinBy](#joinby) · [leftJoinBy](#leftjoinby) · [semiJoinBy / antiJoinBy](#semijoinby--antijoinby) · [crossJoin](#crossjoin) · [multiply](#multiply)
 
 ---
 
@@ -35,6 +35,25 @@ Appends every value of the source, ignoring its keys.
 ### union()
 
 `$this + $items`: adds keys that are missing here.
+
+### defaults / defaultsRecursive
+
+New in 2.1.0. `defaults($defaults)` is the shallow union of the current data and an iterable of fallback values. `defaultsRecursive()` descends when both values are arrays or collections. Existing values win, including `null`, `false` and `0`. Keys are literal, integer keys retain their indexes and missing keys are appended in fallback order.
+
+```php
+$config = collection(['db' => ['port' => null], 'debug' => false]);
+$base = ['db' => ['host' => 'localhost', 'port' => 3306], 'debug' => true];
+
+$config->defaults($base)->all();
+// ['db' => ['port' => null], 'debug' => false]
+
+$config->defaultsRecursive($base)->all();
+// ['db' => ['port' => null, 'host' => 'localhost'], 'debug' => false]
+
+$config->compactRecursive()->defaultsRecursive($base)->get('db.port'); // 3306
+```
+
+Both methods return a new collection. A subtree present only in the defaults is inserted as supplied. Ordinary objects are treated as values.
 
 ### combine()
 

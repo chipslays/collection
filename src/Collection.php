@@ -36,7 +36,7 @@ use UnitEnum;
 use WeakMap;
 
 /**
- * A Laravel-style collection with dot-notation and wildcard path support.
+ * A fluent PHP collection with dot notation and wildcard paths.
  *
  *   get('user.name')
  *   get('users.*.name')                 // keys of the parents are preserved

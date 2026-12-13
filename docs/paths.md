@@ -196,7 +196,7 @@ String paths keep their existing syntax and behavior. Use `Path::of()` for liter
 
 ## Building and parsing paths
 
-The builders below are new in **2.0.1** (unreleased). Literal paths created with `Path::of()` are available in **2.0.0**.
+The path builder was added in **2.1.0**. Literal paths created with `Path::of()` are available since **2.0.0**.
 
 ```php
 use Collection\Path;
