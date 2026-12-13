@@ -100,9 +100,7 @@ trait FiltersItems
      */
     public function whereIn(mixed $key, iterable $values, bool $strict = false): static
     {
-        $values = $this->getArrayableItems($values);
-
-        return $this->keepByValue($key, static fn ($value) => in_array($value, $values, $strict));
+        return $this->filterMembership($key, $values, $strict, true);
     }
 
     /**
@@ -122,9 +120,7 @@ trait FiltersItems
      */
     public function whereNotIn(mixed $key, iterable $values, bool $strict = false): static
     {
-        $values = $this->getArrayableItems($values);
-
-        return $this->keepByValue($key, static fn ($value) => !in_array($value, $values, $strict));
+        return $this->filterMembership($key, $values, $strict, false);
     }
 
     /**
@@ -135,6 +131,82 @@ trait FiltersItems
     public function whereNotInStrict(mixed $key, iterable $values): static
     {
         return $this->whereNotIn($key, $values, true);
+    }
+
+    private function filterMembership(mixed $key, iterable $values, bool $strict, bool $keep): static
+    {
+        $test = self::membershipTest($values, $strict, $keep, count($this->items) >= 64);
+
+        return $this->keepByValue($key, $test);
+    }
+
+    protected static function membershipTest(iterable $values, bool $strict, bool $keep, bool $indexLargeLists): Closure
+    {
+        // Pages yielded by a generator may restart their keys at zero.
+        $values = is_array($values) ? $values : iterator_to_array($values, false);
+
+        // Native scans are cheaper for short lists and small batches.
+        if (!$strict || count($values) < 64 || !$indexLargeLists) {
+            return static fn ($value) => in_array($value, $values, $strict) === $keep;
+        }
+
+        $index = [];
+        $fallback = [];
+
+        foreach ($values as $value) {
+            $hash = self::strictComparisonHash($value);
+            if ($hash === null) {
+                $fallback[] = $value;
+            } else {
+                $index[$hash] = true;
+            }
+        }
+
+        return static function ($value) use ($index, $fallback, $keep) {
+            $hash = self::strictComparisonHash($value);
+
+            return ($hash === null ? in_array($value, $fallback, true) : isset($index[$hash])) === $keep;
+        };
+    }
+
+    /**
+     * Keep rows with at least one match, including explicit nulls.
+     *
+     * @return static<TKey, TValue>
+     */
+    public function wherePresent(string|int|array|Path $path): static
+    {
+        return $this->filterPresence($path, true);
+    }
+
+    /**
+     * Keep rows without a match.
+     *
+     * @return static<TKey, TValue>
+     */
+    public function whereMissing(string|int|array|Path $path): static
+    {
+        return $this->filterPresence($path, false);
+    }
+
+    /** @return static<TKey, TValue> */
+    private function filterPresence(string|int|array|Path $path, bool $present): static
+    {
+        return $this->filter($this->presenceTest($path, $present));
+    }
+
+    protected function presenceTest(string|int|array|Path $path, bool $present): Closure
+    {
+        $segments = $this->pathSegments($path);
+        $iterators = static::isPlainPath($segments) ? null : new WeakMap;
+
+        return function ($item) use ($segments, $iterators, $present) {
+            $matched = $iterators === null
+                ? $this->dataHas($item, $segments)
+                : $this->readMatchingValue($item, $segments, $iterators) !== static::missing();
+
+            return $matched === $present;
+        };
     }
 
     /**

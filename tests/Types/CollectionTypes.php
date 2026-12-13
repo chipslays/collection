@@ -6,6 +6,7 @@ namespace CollectionTypeFixtures;
 
 use Collection\Collection;
 use Collection\Contracts\Arrayable;
+use Collection\LazyCollection;
 
 use function PHPStan\Testing\assertType;
 
@@ -45,6 +46,14 @@ function collectionTypeInference(array $input): void
     assertType('CollectionTypeFixtures\User', $users->first(default: fn () => new User('Fallback')));
     assertType('Collection\Collection<string, CollectionTypeFixtures\User>', $users->filter(fn ($user) => $user->name !== ''));
     assertType('Collection\Collection<string, string>', $users->map(fn ($user) => $user->name));
+    assertType('Collection\Collection<string, CollectionTypeFixtures\User>', $users->wherePresent('name'));
+    assertType('Collection\Collection<string, CollectionTypeFixtures\User>', $users->whereMissing('name'));
+    assertType('Collection\Collection<(int|string), CollectionTypeFixtures\User>', $users->keyByOrFail('name'));
+    assertType('Collection\LazyCollection<string, CollectionTypeFixtures\User>', $users->lazy());
+    assertType('Collection\Collection<string, string>', $users->lazy()->map(fn ($user) => $user->name)->take(2)->collect());
+    assertType('Collection\LazyCollection<string, CollectionTypeFixtures\User>', LazyCollection::make($input)->remember());
+    assertType('Collection\LazyCollection<int, int>', LazyCollection::range(0, 10)->filter(fn ($n) => $n > 1));
+    assertType('Collection\Collection<string, CollectionTypeFixtures\User>', $users->semiJoinBy([], 'name'));
 
     assertType('Collection\Collection<string, CollectionTypeFixtures\User>', new Collection($input));
     assertType('Collection\Collection<string, CollectionTypeFixtures\User>', collection($input));

@@ -8,8 +8,10 @@ use ArrayAccess;
 use BackedEnum;
 use Closure;
 use Collection\Exceptions\ItemNotFoundException;
+use Collection\Internal\PathParser;
 use Collection\Path;
 use Error;
+use Generator;
 use InvalidArgumentException;
 use ReflectionException;
 use ReflectionFunction;
@@ -42,14 +44,7 @@ use WeakMap;
  */
 trait ResolvesPaths
 {
-    private const string LITERAL_PATH_PREFIX = '\\@/';
-
-    /**
-     * Parsed paths, keyed by mode + wildcard + delimiter + path.
-     *
-     * @var array<string, list<string|array<string, mixed>>>
-     */
-    private static array $pathCache = [];
+    private const string LITERAL_PATH_PREFIX = PathParser::LITERAL_PATH_PREFIX;
 
     /**
      * Unique marker that tells "missing" apart from a stored null.
@@ -76,22 +71,7 @@ trait ResolvesPaths
             return static::literal(array_values($path));
         }
 
-        $path = (string) $path;
-        $cacheKey = ($wildcards ? '1' : '0').$this->wildcard."\0".$this->delimiter."\0".$path;
-
-        if (isset(self::$pathCache[$cacheKey])) {
-            return self::$pathCache[$cacheKey];
-        }
-
-        if (count(self::$pathCache) >= 2048) {
-            self::$pathCache = [];
-        }
-
-        $segments = str_starts_with($path, self::LITERAL_PATH_PREFIX)
-            ? array_map('rawurldecode', explode('/', substr($path, strlen(self::LITERAL_PATH_PREFIX))))
-            : $this->tokenizePath($path, $wildcards);
-
-        return self::$pathCache[$cacheKey] = $segments;
+        return PathParser::parse((string) $path, $this->wildcard, $this->delimiter, $wildcards);
     }
 
     private function hasExactPathKey(array $items, string|int $path): bool
@@ -102,9 +82,9 @@ trait ResolvesPaths
     /**
      * Resolve an input path while keeping explicit Path objects literal.
      */
-    private function pathSegments(string|int|array|Path $path): array
+    protected function pathSegments(string|int|array|Path $path): array
     {
-        return $path instanceof Path ? static::literal($path->segments()) : $this->toSegments($path);
+        return $path instanceof Path ? $path->tokens() : $this->toSegments($path);
     }
 
     /**
@@ -122,118 +102,6 @@ trait ResolvesPaths
     }
 
     /**
-     * Split a path string into segments, honouring escapes, named wildcards and recursive descent.
-     */
-    private function tokenizePath(string $path, bool $wildcards): array
-    {
-        $delimiter = $this->delimiter;
-        $wildcard = $this->wildcard;
-        $dLength = strlen($delimiter);
-        $length = strlen($path);
-
-        $segments = [];
-        $buffer = '';
-        $literal = false;
-        $named = null;
-        $i = 0;
-
-        while ($i < $length) {
-            $char = $path[$i];
-
-            if ($char === '\\' && $i + 1 < $length) {
-                foreach ([$delimiter, $wildcard, '\\', '['] as $escapable) {
-                    if (substr_compare($path, $escapable, $i + 1, strlen($escapable)) === 0) {
-                        $buffer .= $escapable;
-                        $literal = true;
-                        $i += 1 + strlen($escapable);
-
-                        continue 2;
-                    }
-                }
-            }
-
-            if (substr_compare($path, $delimiter, $i, $dLength) === 0) {
-                $segments[] = $this->makeSegment($buffer, $literal, $named, $wildcards);
-                $buffer = '';
-                $literal = false;
-                $named = null;
-                $i += $dLength;
-
-                continue;
-            }
-
-            if ($wildcards && $char === '[' && $buffer === $wildcard && !$literal && $named === null) {
-                $close = self::findClosingBracket($path, $i + 1);
-
-                if ($close !== null) {
-                    $content = substr($path, $i + 1, $close - $i - 1);
-                    $named = $this->tokenizePath($content, true);
-                    $i = $close + 1;
-
-                    continue;
-                }
-            }
-
-            $buffer .= $char;
-            $i++;
-        }
-
-        $segments[] = $this->makeSegment($buffer, $literal, $named, $wildcards);
-
-        return $segments;
-    }
-
-    /**
-     * Build a segment for one delimiter-separated part of a path.
-     */
-    private function makeSegment(string $buffer, bool $literal, ?array $named, bool $wildcards): string|array
-    {
-        if ($wildcards && !$literal) {
-            if ($buffer === $this->wildcard) {
-                return ['t' => 'w', 'k' => $named];
-            }
-
-            if ($buffer === $this->wildcard.$this->wildcard) {
-                return ['t' => 'd'];
-            }
-        }
-
-        return $buffer;
-    }
-
-    private static function findClosingBracket(string $path, int $start): ?int
-    {
-        $depth = 1;
-        $quote = null;
-
-        for ($j = $start, $length = strlen($path); $j < $length; $j++) {
-            $char = $path[$j];
-
-            if ($quote !== null) {
-                if ($char === '\\') {
-                    $j++;
-                } elseif ($char === $quote) {
-                    $quote = null;
-                }
-
-                continue;
-            }
-
-            if ($char === '"' || $char === "'") {
-                $quote = $char;
-            } elseif ($char === '\\') {
-                $j++;
-            } elseif ($char === '[') {
-                $depth++;
-            } elseif ($char === ']' && --$depth === 0) {
-                return $j;
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * Render concrete keys as an (escaped) path string.
      */
     protected function renderPath(array $keys): string
@@ -241,6 +109,20 @@ trait ResolvesPaths
         $escape = ['\\' => '\\\\', $this->delimiter => '\\'.$this->delimiter, $this->wildcard => '\\'.$this->wildcard];
 
         return implode($this->delimiter, array_map(static fn ($key) => strtr((string) $key, $escape), $keys));
+    }
+
+    private function describePath(array $segments): string
+    {
+        if (static::isPlainPath($segments)) {
+            return $this->formatConcretePath($segments);
+        }
+
+        return implode($this->delimiter, array_map(fn ($part) => match (true) {
+            is_string($part) => $this->renderPath([$part]),
+            $part['t'] === 'd' => $this->wildcard.$this->wildcard,
+            $part['k'] === null => $this->wildcard,
+            default => $this->wildcard.'['.$this->describePath($part['k']).']',
+        }, $segments));
     }
 
     /**
@@ -670,29 +552,44 @@ trait ResolvesPaths
     /**
      * $target and every node below it, with keys relative to $target.
      *
-     * @return list<array{0: list<array-key>, 1: mixed}>
+     * @return Generator<int, array{0: list<array-key>, 1: mixed}>
      */
-    private function descendants(mixed $target, array $keys = [], array $ancestors = [], ?WeakMap $iterators = null): array
+    private function descendants(mixed $target, array $keys = [], array $ancestors = [], ?WeakMap $iterators = null): Generator
     {
-        $nodes = [[$keys, $target]];
-
         if (is_object($target)) {
             $id = spl_object_id($target);
 
             if (isset($ancestors[$id])) {
-                return [];
+                return;
             }
 
             $ancestors[$id] = true;
         }
 
-        if (is_array($target) || is_object($target)) {
-            foreach ($this->childrenOf($target, $iterators) ?? [] as $key => $child) {
-                array_push($nodes, ...$this->descendants($child, [...$keys, $key], $ancestors, $iterators));
-            }
-        }
+        yield [$keys, $target];
 
-        return $nodes;
+        $children = $this->childrenOf($target, $iterators) ?? [];
+        foreach ($children as $key => $child) {
+            $path = [...$keys, $key];
+            if (!is_array($child) && !is_object($child)) {
+                yield [$path, $child];
+
+                continue;
+            }
+
+            // Track references along this branch only. Siblings may share a subtree.
+            $branch = $ancestors;
+            if (is_array($child) && ($ref = ReflectionReference::fromArrayElement($children, $key)) !== null) {
+                $id = 'ref:'.$ref->getId();
+                if (isset($branch[$id])) {
+                    continue;
+                }
+
+                $branch[$id] = true;
+            }
+
+            yield from $this->descendants($child, $path, $branch, $iterators);
+        }
     }
 
     /**

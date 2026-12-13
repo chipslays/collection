@@ -13,11 +13,13 @@ use Collection\Concerns\AggregatesValues;
 use Collection\Concerns\Conditionable;
 use Collection\Concerns\FiltersItems;
 use Collection\Concerns\Macroable;
+use Collection\Concerns\NestedData;
 use Collection\Concerns\ReshapesItems;
 use Collection\Concerns\ResolvesPaths;
 use Collection\Concerns\SortsItems;
 use Collection\Contracts\Arrayable;
 use Collection\Exceptions\ItemNotFoundException;
+use Collection\Internal\PathParser;
 use Countable;
 use Exception;
 use InvalidArgumentException;
@@ -26,6 +28,7 @@ use JsonException;
 use JsonSerializable;
 use Override;
 use Random\Randomizer;
+use ReflectionMethod;
 use Stringable;
 use Traversable;
 use UnexpectedValueException;
@@ -65,6 +68,9 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     use FiltersItems;
 
     use Macroable;
+
+    /** @use NestedData<TKey, TValue> */
+    use NestedData;
 
     /** @use ReshapesItems<TKey> */
     use ReshapesItems;
@@ -108,19 +114,19 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
         public readonly string $wildcard = '*',
         public readonly string $delimiter = '.',
     ) {
-        if ($delimiter === '' || $wildcard === '') {
-            throw new InvalidArgumentException('The wildcard and the delimiter must not be empty.');
-        }
-
-        if (str_contains($wildcard, $delimiter) || str_contains($delimiter, $wildcard)) {
-            throw new InvalidArgumentException('The wildcard and the delimiter must not overlap.');
-        }
-
-        if (str_contains($wildcard.$delimiter, '\\')) {
-            throw new InvalidArgumentException('The backslash is reserved for escaping in paths.');
-        }
+        PathParser::validate($wildcard, $delimiter);
 
         $this->items = $this->getArrayableItems($items);
+    }
+
+    /**
+     * Defer subsequent operations over a snapshot of the current items.
+     *
+     * @return LazyCollection<TKey, TValue>
+     */
+    public function lazy(): LazyCollection
+    {
+        return LazyCollection::make($this->items, $this->wildcard, $this->delimiter);
     }
 
     // -----------------------------------------------------------------
@@ -312,6 +318,33 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
         $value = $this->dataGet($this->items, $this->pathSegments($path));
 
         return $value === static::missing() ? static::resolveValue($default) : $value;
+    }
+
+    /**
+     * Read a required path. Explicit null counts, an empty wildcard does not.
+     *
+     * @throws ItemNotFoundException
+     */
+    public function getOrFail(string|int|Path $path): mixed
+    {
+        if ($path === '\\@') {
+            return $this->items;
+        }
+
+        if (!$path instanceof Path && $this->hasExactPathKey($this->items, $path)) {
+            return $this->items[$path];
+        }
+
+        $segments = $this->pathSegments($path);
+        $value = $this->readMatchingValue($this->items, $segments, new WeakMap);
+
+        if ($value === static::missing()) {
+            $label = $path instanceof Path ? $this->describePath($segments) : $path;
+
+            throw new ItemNotFoundException("Missing path [{$label}].");
+        }
+
+        return $value;
     }
 
     /**
@@ -888,6 +921,75 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
      */
     public function joinBy(iterable $items, mixed $leftKey, mixed $rightKey = null): static
     {
+        $result = [];
+        foreach ($this->joinedGroups($items, $leftKey, $rightKey) as [$left, $matches]) {
+            foreach ($matches as $right) {
+                $result[] = ['left' => $left, 'right' => $right];
+            }
+        }
+
+        return $this->newInstance($result);
+    }
+
+    /**
+     * @template TRight
+     *
+     * @param  iterable<array-key, TRight>  $items
+     * @return static<int, covariant array{left: TValue, right: TRight|null}>
+     */
+    public function leftJoinBy(iterable $items, mixed $leftKey, mixed $rightKey = null): static
+    {
+        $result = [];
+        foreach ($this->joinedGroups($items, $leftKey, $rightKey) as [$left, $matches]) {
+            foreach ($matches ?: [null] as $right) {
+                $result[] = ['left' => $left, 'right' => $right];
+            }
+        }
+
+        return $this->newInstance($result);
+    }
+
+    /** @return static<TKey, TValue> */
+    public function semiJoinBy(iterable $items, mixed $leftKey, mixed $rightKey = null): static
+    {
+        return $this->filterJoinedRows($items, $leftKey, $rightKey, true);
+    }
+
+    /** @return static<TKey, TValue> */
+    public function antiJoinBy(iterable $items, mixed $leftKey, mixed $rightKey = null): static
+    {
+        return $this->filterJoinedRows($items, $leftKey, $rightKey, false);
+    }
+
+    /** @return static<TKey, TValue> */
+    private function filterJoinedRows(iterable $items, mixed $leftKey, mixed $rightKey, bool $keep): static
+    {
+        $retrieveLeft = $this->valueRetriever($leftKey);
+        $retrieveRight = $this->valueRetriever($rightKey ?? $leftKey);
+        $index = [];
+
+        foreach ($items as $key => $right) {
+            $id = self::joinKey($retrieveRight($right, $key), 'right');
+            if ($id !== null) {
+                $index[$id] = true;
+            }
+        }
+
+        return $this->filter(static function ($left, $key) use ($retrieveLeft, $index, $keep) {
+            $id = self::joinKey($retrieveLeft($left, $key), 'left');
+
+            return ($id !== null && isset($index[$id])) === $keep;
+        });
+    }
+
+    /**
+     * @template TRight
+     *
+     * @param  iterable<array-key, TRight>  $items
+     * @return iterable<int, array{TValue, list<TRight>}>
+     */
+    private function joinedGroups(iterable $items, mixed $leftKey, mixed $rightKey): iterable
+    {
         $retrieveLeft = $this->valueRetriever($leftKey);
         $retrieveRight = $this->valueRetriever($rightKey ?? $leftKey);
         $rightByKey = [];
@@ -900,19 +1002,11 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
             }
         }
 
-        $result = [];
-
         foreach ($this->items as $key => $left) {
             $joinKey = self::joinKey($retrieveLeft($left, $key), 'left');
 
-            if ($joinKey !== null) {
-                foreach ($rightByKey[$joinKey] ?? [] as $right) {
-                    $result[] = ['left' => $left, 'right' => $right];
-                }
-            }
+            yield [$left, $joinKey === null ? [] : ($rightByKey[$joinKey] ?? [])];
         }
-
-        return $this->newInstance($result);
     }
 
     /**
@@ -1782,6 +1876,37 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
             }
 
             $result[$resultKey] = $this->items[$key];
+        }
+
+        return $this->newInstance($result);
+    }
+
+    /**
+     * Index by unique integer or string keys, accounting for PHP key conversion.
+     *
+     * @return static<array-key, TValue>
+     *
+     * @throws InvalidArgumentException
+     */
+    public function keyByOrFail(mixed $keyBy): static
+    {
+        $retrieve = $this->valueRetriever($keyBy);
+        $owners = [];
+        $result = [];
+
+        foreach ($this->items as $key => $item) {
+            $id = $retrieve($item, $key);
+
+            if (!is_int($id) && !is_string($id)) {
+                throw new InvalidArgumentException("Expected an integer or string key for item [{$key}], got ".get_debug_type($id).'.');
+            }
+
+            if (isset($owners[$id])) {
+                throw new InvalidArgumentException("Duplicate key [{$id}] for items [{$owners[$id]}] and [{$key}].");
+            }
+
+            $owners[$id] = $key;
+            $result[$id] = $item;
         }
 
         return $this->newInstance($result);
@@ -2713,9 +2838,18 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
             $items instanceof Traversable => iterator_to_array($items),
             $items instanceof JsonSerializable => (array) $items->jsonSerialize(),
             $items instanceof UnitEnum => [$items],
-            is_object($items) && method_exists($items, 'toArray') => (array) $items->toArray(),
+            is_object($items) && method_exists($items, 'toArray') => self::convertArrayObject($items),
             default => (array) $items,
         };
+    }
+
+    private static function convertArrayObject(object $items): array
+    {
+        $method = new ReflectionMethod($items, 'toArray');
+
+        return $method->isPublic() && $method->getNumberOfRequiredParameters() === 0
+            ? (array) $items->toArray()
+            : get_object_vars($items);
     }
 
     /**
@@ -2765,21 +2899,19 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
             : [$item];
     }
 
-    private function dotItems(array $items, array $prefix): array
+    private function dotItems(array $items, array $prefix, array $ancestors = [], ?array $root = null): array
     {
         $result = [];
 
         foreach ($items as $key => $value) {
             $keys = [...$prefix, $key];
 
-            if ($value instanceof self) {
-                $value = $value->all();
-            }
-
-            if (is_array($value) && $value !== []) {
-                $result += $this->dotItems($value, $keys);
+            $child = $value instanceof self ? $value->all() : $value;
+            if (is_array($child) && $child !== []) {
+                $branch = self::nestedBranch($items, $key, $value, $ancestors);
+                $result += $this->dotItems($child, $keys, $branch, $root);
             } else {
-                $result[$this->formatConcretePath($keys, wildcards: false)] = $value;
+                $result[$this->formatConcretePath($keys, $root ?? [], wildcards: $root !== null)] = $child;
             }
         }
 
@@ -2858,13 +2990,13 @@ class Collection implements Arrayable, ArrayAccess, Countable, IteratorAggregate
     /**
      * A hash for strictly equal scalars, or null when in_array() is needed.
      */
-    private static function strictComparisonHash(mixed $value): ?string
+    protected static function strictComparisonHash(mixed $value): string|int|null
     {
         return match (true) {
-            is_int($value) => 'i:'.$value,
+            is_int($value) => $value,
             is_string($value) => 's:'.$value,
             $value === 0.0 => 'f:0',
-            is_float($value) && !is_nan($value) => 'f:'.sprintf('%.17g', $value),
+            is_float($value) && !is_nan($value) => 'f:'.pack('d', $value),
             is_bool($value) => 'b:'.(int) $value,
             $value === null => 'n',
             default => null,

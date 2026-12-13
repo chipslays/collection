@@ -8,6 +8,7 @@ use BackedEnum;
 use Closure;
 use Collection\Contracts\Caster;
 use Collection\Exceptions\ItemNotFoundException;
+use Collection\Path;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Exception;
@@ -328,6 +329,7 @@ trait ReshapesItems
      * @return static<TKey, array<array-key, mixed>>
      *
      * @throws ItemNotFoundException for a missing source path
+     * @throws InvalidArgumentException for overlapping targets
      */
     public function remapStrict(array $map): static
     {
@@ -339,35 +341,65 @@ trait ReshapesItems
      */
     private function remapItems(array $map, bool $strict): static
     {
+        return $this->map($this->compileRemap($map, $strict));
+    }
+
+    protected function compileRemap(array $map, bool $strict): Closure
+    {
         $fields = [];
+        $targets = [];
         $iterators = $strict ? new WeakMap : null;
 
         foreach ($map as $target => $source) {
+            $segments = $this->toSegments((string) $target, wildcards: false);
+            if ($strict) {
+                self::registerRemapTarget($targets, $segments, $target);
+            }
+
             $retrieve = $iterators !== null && $source !== null && !$this->useAsCallable($source)
                 ? $this->requiredRemapSource($source, $target, $iterators)
                 : $this->valueRetriever($source);
-            $fields[] = [$this->toSegments((string) $target, wildcards: false), $retrieve];
+            $fields[] = [$segments, $retrieve];
         }
 
-        $result = [];
-
-        foreach ($this->items as $key => $item) {
+        return function ($item, $key) use ($fields) {
             $row = [];
 
             foreach ($fields as [$target, $retrieve]) {
                 $this->dataSet($row, $target, $retrieve($item, $key), cloneObjects: true);
             }
 
-            $result[$key] = $row;
+            return $row;
+        };
+    }
+
+    /**
+     * A target cannot be both a field and a parent, in either input order.
+     */
+    private static function registerRemapTarget(array &$node, array $segments, string|int $target): void
+    {
+        foreach ($segments as $segment) {
+            if (isset($node['field'])) {
+                throw new InvalidArgumentException("Conflicting remap targets [{$node['field']}] and [{$target}].");
+            }
+
+            $node['example'] ??= $target;
+            $node['children'][$segment] ??= [];
+            $node = &$node['children'][$segment];
         }
 
-        return $this->newInstance($result);
+        $conflict = $node['field'] ?? $node['example'] ?? null;
+        if ($conflict !== null) {
+            throw new InvalidArgumentException("Conflicting remap targets [{$conflict}] and [{$target}].");
+        }
+
+        $node['field'] = $target;
     }
 
     private function requiredRemapSource(mixed $source, string|int $target, WeakMap $iterators): Closure
     {
         $segments = $this->pathSegments($source);
-        $label = is_string($source) || is_int($source) ? (string) $source : $this->formatConcretePath($segments);
+        $label = is_string($source) || is_int($source) ? (string) $source : $this->describePath($segments);
 
         return function ($item, $key) use ($segments, $label, $target, $iterators) {
             $value = $this->readMatchingValue($item, $segments, $iterators);
@@ -410,28 +442,32 @@ trait ReshapesItems
      * @example cast('created_at', 'datetime:d.m.Y')
      * @example cast(['email' => ['trim', 'strtolower']])
      */
-    public function cast(string|int|array $casts, mixed $caster = null): static
+    public function cast(string|int|array|Path $casts, mixed $caster = null): static
     {
-        $casts = is_array($casts) ? $casts : [$casts => $caster];
+        return $this->map($this->compileCasts($casts, $caster));
+    }
+
+    protected function compileCasts(string|int|array|Path $casts, mixed $caster): Closure
+    {
         $compiled = [];
 
-        foreach ($casts as $path => $definition) {
-            $compiled[] = [$this->toSegments((string) $path), $this->resolveCaster($definition)];
+        if (is_array($casts)) {
+            foreach ($casts as $path => $definition) {
+                $compiled[] = [$this->pathSegments($path), $this->resolveCaster($definition)];
+            }
+        } else {
+            $compiled[] = [$this->pathSegments($casts), $this->resolveCaster($caster)];
         }
 
-        $result = [];
-
-        foreach ($this->items as $key => $item) {
+        return function ($item, $key) use ($compiled) {
             $original = $item;
 
             foreach ($compiled as [$segments, $cast]) {
                 $this->dataTransform($item, $segments, static fn ($value) => $cast($value, $original, $key), true);
             }
 
-            $result[$key] = $item;
-        }
-
-        return $this->newInstance($result);
+            return $item;
+        };
     }
 
     /**
@@ -516,6 +552,28 @@ trait ReshapesItems
     private function builtinCaster(string $name, ?string $argument): ?Closure
     {
         return match ($name) {
+            'strict_int' => static function ($value): int {
+                if (is_int($value)) {
+                    return $value;
+                }
+
+                if (is_string($value) && preg_match('/^[+-]?[0-9]+$/D', $value)) {
+                    $digits = ltrim($value, '+-0');
+                    $normalized = ($value[0] === '-' && $digits !== '' ? '-' : '').($digits === '' ? '0' : $digits);
+                    $integer = (int) $normalized;
+
+                    if ((string) $integer === $normalized) {
+                        return $integer;
+                    }
+                }
+
+                throw new InvalidArgumentException('Expected an integer or an in-range decimal integer string.');
+            },
+            'strict_bool' => static fn ($value) => match (is_string($value) ? strtolower($value) : $value) {
+                true, 1, '1', 'true', 'yes', 'on' => true,
+                false, 0, '0', 'false', 'no', 'off' => false,
+                default => throw new InvalidArgumentException('Expected a boolean, 0, 1, true/false, yes/no or on/off.'),
+            },
             'int', 'integer' => static fn ($v) => is_object($v) && $v instanceof DateTimeInterface ? $v->getTimestamp() : (int) (is_string($v) ? trim($v) : $v),
             'float', 'double', 'real' => $argument === null
                 ? static fn ($v) => (float) $v
