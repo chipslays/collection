@@ -42,3 +42,6 @@ jobs:
 
     - name: Verify
       run: composer verify
+
+    - name: Stream a million rows within 32 MiB
+      run: composer bench:lazy
