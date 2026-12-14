@@ -12,7 +12,12 @@
   <a href="LICENSE.md"><img src="https://img.shields.io/packagist/l/collection/collection" alt="License"></a>
 </p>
 
-**[Documentation](https://chipslays.github.io/collection/)** · [Quickstart](https://chipslays.github.io/collection/getting-started.html) · [Cookbook](https://chipslays.github.io/collection/cookbook.html) · [What's new in 2.1.0](https://chipslays.github.io/collection/whats-new.html)
+<p align="center">
+  <a href="https://chipslays.github.io/collection/"><strong>Documentation</strong></a> |
+  <a href="https://chipslays.github.io/collection/getting-started.html">Quickstart</a> |
+  <a href="https://chipslays.github.io/collection/methods.html">👉 All methods 👈</a> |
+  <a href="https://chipslays.github.io/collection/cookbook.html">Cookbook</a> |
+</p>
 
 ## Install
 
@@ -51,7 +56,7 @@ $users->get('*[id].profile.name');
 // [7 => 'Zoe', 2 => 'Ben', 9 => 'Ada']
 ```
 
-## [All methods →](https://chipslays.github.io/collection/methods.html)
+## [All methods](https://chipslays.github.io/collection/methods.html)
 
 Browse the full method index with signatures, examples and expected results.
 
