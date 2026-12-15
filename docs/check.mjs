@@ -38,8 +38,11 @@ for (const path of readdirSync(root, { recursive: true })) {
 
 const readme = readFileSync('../README.md', 'utf8')
 const docsUrl = JSON.parse(readFileSync('../composer.json', 'utf8')).support.docs
-if (docsUrl !== site.href || !readme.includes('](' + docsUrl + ')')) throw new Error('Documentation URLs disagree')
-for (const [, href] of readme.matchAll(/\]\(([^)]+)\)/g)) {
+const markdownHrefs = [...readme.matchAll(/\]\(([^)]+)\)/g)].map(([, href]) => href)
+const htmlHrefs = load(readme)('a[href]').map((_, node) => node.attribs.href).get()
+const readmeHrefs = new Set([...markdownHrefs, ...htmlHrefs])
+if (docsUrl !== site.href || !readmeHrefs.has(docsUrl)) throw new Error('Documentation URLs disagree')
+for (const href of readmeHrefs) {
   if (href.startsWith('docs/')) errors.add('Use the published site in README: ' + href)
   if (href.startsWith(site.origin)) links.push([site, href])
 }
